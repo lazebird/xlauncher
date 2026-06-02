@@ -1,0 +1,18 @@
+# 编译输出
+dist/
+data/
+
+# 示例程序预编译服务器二进制（由 scripts/build-examples.sh 生成）
+src/examples/*/server/server
+src/examples/*/backend/backend
+src/examples/*/web/web
+
+# 编辑器
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# 系统
+.DS_Store
+Thumbs.db

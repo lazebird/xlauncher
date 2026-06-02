@@ -6,6 +6,7 @@
 
 > **核心前提**：嵌入/非嵌入是**消费者的选择**，不是 xlauncher 库的关注点。
 > xlauncher 只认 `ProgramDef.Cmd` 字符串路径，二进制来源（解压 vs 安装部署）与库无关。
+> 库代码位于 `src/lib/`，独立二进制入口位于 `src/app/`，示例位于 `src/examples/`。
 > 以下内容为消费者提供参考——LunaTV 可能选择嵌入模式，NetDiskBox 选择安装模式，新项目自选。
 
 ## 一、构建矩阵
@@ -73,173 +74,93 @@ Node.js (50MB)    ── gzip ──→ programs/node-linux.gz      (15MB)
                          ──→ programs/node-windows.gz     (15MB)
 ```
 
-### 2.2 go:embed 组织
+### 2.2 消费者嵌入方案
+
+go:embed 是消费者的选择，不是 xlauncher 库的能力。以下示例展示消费者如何在自己的 main.go 中嵌入程序：
 
 ```
-xlauncher/
+project/
+├── main.go               ← 消费者的 main 包
 ├── programs/
-│   ├── backend-linux.gz
-│   ├── backend-windows.gz
-│   ├── search-linux.gz
-│   ├── search-windows.gz
-│   └── node-linux.gz
-│
-├── embed_linux.go      ← //go:build linux
-├── embed_windows.go    ← //go:build windows
-└── embed_stub.go       ← //go:build !embed
+│   ├── node-linux.gz
+│   └── standalone-linux.gz
+└── go.mod
 ```
 
 ```go
-// embed_linux.go
-//go:build embed && linux
+// main.go — 消费者自己维护嵌入逻辑
 package main
-
-import "embed"
-
-//go:embed programs/backend-linux.gz programs/search-linux.gz programs/node-linux.gz
-var programFS embed.FS
-
-func init() {
-    register("backend", mustRead("programs/backend-linux.gz"))
-    register("search", mustRead("programs/search-linux.gz"))
-    register("node", mustRead("programs/node-linux.gz"))
-}
-```
-
-```go
-// embed_windows.go
-//go:build embed && windows
-package main
-
-import "embed"
-
-//go:embed programs/backend-windows.gz programs/search-windows.gz
-var programFS embed.FS
-
-func init() {
-    register("backend", mustRead("programs/backend-windows.gz"))
-    register("search", mustRead("programs/search-windows.gz"))
-}
-```
-
-```go
-// embed_stub.go
-//go:build !embed
-package main
-
-func init() {
-    // 非嵌入模式：程序由安装程序部署到同目录
-    // 无需注册嵌入数据
-}
-```
-
-### 2.3 运行时解压
-
-```go
-// embed/extract.go
-package embed
 
 import (
-    "compress/gzip"
-    "io"
-    "os"
-    "path/filepath"
+    "embed"
+    "github.com/lazebird/xlauncher/src/lib"
+    "github.com/lazebird/xlauncher/src/lib/config"
+    "github.com/lazebird/xlauncher/src/lib/embed"
 )
 
-// Extract 将嵌入的 gzip 数据解压到目标路径
-// data: go:embed 的二进制数据
-// dest: 解压目标路径（如 {tmpdir}/xlauncher/backend）
-// Returns: 解压后的文件路径
-func Extract(data []byte, dest string) error {
-    // 确保目录存在
-    os.MkdirAll(filepath.Dir(dest), 0755)
+//go:embed programs/node-linux.gz programs/standalone-linux.gz
+var programFS embed.FS
 
-    // 打开 gzip reader
-    gr, err := gzip.NewReader(bytes.NewReader(data))
-    if err != nil {
-        return err
+func main() {
+    tmp := embed.NewTempManager("xlauncher")
+    defer tmp.Cleanup()
+
+    nodePath := extractTo(tmp, "programs/node-linux.gz", "node")
+    standalonePath := extractTo(tmp, "programs/standalone-linux.gz", "standalone")
+
+    cfg := config.LauncherConfig{
+        Programs: []config.ProgramDef{
+            {ID: "node", Cmd: nodePath, Args: []string{"--port", "3099"}},
+            {ID: "web", Cmd: standalonePath, DependsOn: []string{"node"}},
+        },
     }
-    defer gr.Close()
 
-    // 写入目标文件
-    f, err := os.OpenFile(dest, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0755)
-    if err != nil {
-        return err
-    }
-    defer f.Close()
+    xlauncher.Run(cfg)
+}
 
-    _, err = io.Copy(f, gr)
-    return err
+func extractTo(tmp *embed.TempManager, embedPath, id string) string {
+    data, _ := programFS.ReadFile(embedPath)
+    path, _ := tmp.Extract(id, data)
+    return path
 }
 ```
 
-### 2.4 按需解压优化
+### 2.3 运行时解压（`src/lib/embed`）
+
+xlauncher 库提供 `embed` 辅助包，消费者按需使用：
+
+```
+src/lib/embed/
+├── extract.go    ← ExtractGZ(): gzip → 磁盘文件
+└── tempdir.go    ← TempManager: 临时目录生命周期管理
+```
 
 ```go
-// embed/tempdir.go — 临时目录管理
-package embed
+// 消费者使用示例
+import xembed "github.com/lazebird/xlauncher/src/lib/embed"
 
-type TempManager struct {
-    baseDir  string          // 基础目录（默认 os.TempDir()/xlauncher-xxx）
-    programs map[string]bool // 已解压的程序
-}
+tmp, _ := xembed.NewTempManager("myapp")
+defer tmp.Cleanup()
 
-func NewTempManager(baseDir string) *TempManager {
-    if baseDir == "" {
-        baseDir = filepath.Join(os.TempDir(), "xlauncher-"+randStr(8))
-    }
-    return &TempManager{
-        baseDir:  baseDir,
-        programs: make(map[string]bool),
-    }
-}
-
-func (tm *TempManager) EnsureExtracted(id string, data []byte) (string, error) {
-    if tm.programs[id] {
-        return tm.programPath(id), nil
-    }
-    dest := tm.programPath(id)
-    if err := Extract(data, dest); err != nil {
-        return "", err
-    }
-    tm.programs[id] = true
-    return dest, nil
-}
-
-func (tm *TempManager) Cleanup() {
-    os.RemoveAll(tm.baseDir)
-}
+path := tmp.Path("node")                    // {tmpdir}/node
+xembed.ExtractGZ(gzipReader, tmp.Path())    // 解压到临时目录
 ```
+
+`TempManager` 提供临时目录创建和清理，`ExtractGZ` 负责 gzip 解压。详细的 API 见源码。
 
 ### 2.5 嵌入体积管理
 
-```go
-// tools/embed-packer/main.go — 打包工具
-//
-// 功能：
-// 1. 接受多个输入文件 + 目标平台
-// 2. gzip 压缩每个文件
-// 3. 生成 embed_{platform}.go 文件
-// 4. 生成压缩率报告
+嵌入模式下，用 `gzip` 压缩子程序再 `go:embed`。压缩由消费者在构建流程中自行处理：
 
-type PackEntry struct {
-    Input   string // 原始文件路径
-    ID      string // 程序 ID
-    Compress bool  // 是否压缩
-}
+```bash
+# 示例：压缩 Node.js 运行时
+gzip -k node node-linux.gz
 
-func main() {
-    // go run tools/embed-packer
-    // --input backend=./dist/backend-linux
-    // --input search=./dist/search-linux
-    // --platform linux
-    // --output ./programs/
-    // 生成:
-    //   programs/backend-linux.gz
-    //   programs/search-linux.gz
-    //   embed_linux.go (自动生成)
-}
+# 或使用 Go 脚本批量压缩
+go run tools/pack.go --input dist/ --output programs/
 ```
+
+体积参考见第 9 章。
 
 ---
 
@@ -249,34 +170,33 @@ func main() {
 
 ```
 安装目录/
-├── xlauncher.exe        ← 启动器（非嵌入模式）
-├── backend.exe           ← 后端程序
-├── search-engine.exe     ← 搜索程序
+├── xlauncher            ← 启动器（src/app 编译产物）
+├── backend               ← 后端程序
+├── search-engine         ← 搜索程序
 ├── node/                 ← Node.js 运行时（可选）
-│   └── node.exe
-├── config/
-│   └── launcher.yaml     ← 启动器配置
+│   └── node
+├── config.yaml           ← 启动器配置（src/app 使用）
 └── logs/                 ← 运行时日志（自动创建）
 ```
 
-### 3.2 路径约定
+### 3.2 路径配置
 
-非嵌入模式下，程序路径使用 `{exe.dir}` 变量指向安装目录：
+非嵌入模式下，`ProgramDef.Cmd` 使用相对于安装目录的路径或绝对路径：
 
 ```yaml
-# config/launcher.yaml
-log_dir: "{exe.dir}/logs"
-
+# config.yaml
 programs:
   - id: backend
-    cmd: "{exe.dir}/backend.exe"
-    dir: "{exe.dir}"
-    homepage_url: "http://localhost:8080"
+    cmd: ./backend
+    args: ["--port", "8080"]
 
   - id: search
-    cmd: "{exe.dir}/search-engine.exe"
+    cmd: ./search-engine
     depends_on: ["backend"]
-    optional: true
+
+  - id: node
+    cmd: ./node/node
+    args: ["server.js"]
 ```
 
 ---
@@ -398,77 +318,105 @@ MyApp.app/
 
 ## 七、构建工具链
 
-### 7.1 嵌入式构建流水线
+### 7.0 快捷脚本
 
 ```
-Step 1: 编译子程序
-  go build -o dist/backend-linux   ./cmd/backend
-  go build -o dist/search-linux    ./cmd/search
+scripts/
+├── build-all.sh       # 全量编译（库 + app + 示例）
+├── build-lib.sh       # 编译验证库
+├── build-app.sh       # 编译独立二进制
+├── build-examples.sh  # 编译所有示例程序
+└── test.sh            # vet + 测试
+```
 
-Step 2: 打包嵌入文件
-  go run tools/embed-packer \
-    --input backend=./dist/backend-linux \
-    --input search=./dist/search-linux \
-    --platform linux \
-    --output ./programs/
+使用方法：
 
-Step 3: 编译嵌入版启动器
-  go build -tags embed -o xlauncher-embed-linux .
+```bash
+./scripts/build-all.sh
+./scripts/test.sh
+```
+
+### 7.1 构建方法
+
+```
+# 编译验证（无产出，仅检查语法和类型）
+  go build ./src/lib/...
+
+# 运行测试
+  go test ./src/lib/... -v
+
+# ── 以下产生产出文件 ──
+
+# 编译独立二进制
+  go build -o xlauncher ./src/app
+
+# 编译示例程序（统一输出到 dist/）
+  go build -o dist/example-node   ./src/examples/01-node-service
+  go build -o dist/example-go     ./src/examples/02-go-service
+  go build -o dist/example-multi  ./src/examples/03-multi-app
+
+# 交叉编译
+  GOOS=linux   GOARCH=amd64 go build -o xlauncher-linux   ./src/app
+  GOOS=windows GOARCH=amd64 go build -o xlauncher.exe     ./src/app
+  GOOS=darwin  GOARCH=amd64 go build -o xlauncher-darwin  ./src/app
 ```
 
 ### 7.2 Makefile
 
 ```makefile
-.PHONY: all library embed standalone installer clean
+.PHONY: all lib app examples test clean
 
 GO ?= go
 GOFLAGS ?= -ldflags='-s -w'
-EMBED_FLAGS ?= -tags embed
 
-# 编译库（仅验证）
-library:
-	$(GO) build ./...
+# 编译验证（无产出）
+lib:
+	$(GO) build ./src/lib/...
 
-# 嵌入版单文件
-embed:
-	$(GO) build $(GOFLAGS) $(EMBED_FLAGS) -o dist/xlauncher-embed ./src/app
-
-# 非嵌入版单文件
-standalone:
+# 编译独立二进制
+app:
 	$(GO) build $(GOFLAGS) -o dist/xlauncher ./src/app
 
-# Windows 交叉编译
+# 编译示例程序
+examples:
+	$(GO) build $(GOFLAGS) -o dist/example-node  ./src/examples/01-node-service
+	$(GO) build $(GOFLAGS) -o dist/example-go    ./src/examples/02-go-service
+	$(GO) build $(GOFLAGS) -o dist/example-multi ./src/examples/03-multi-app
+
+# 运行测试
+test:
+	$(GO) test ./src/lib/... -v
+
+# Windows 交叉编译（无 CGO，无 Fyne GUI）
 windows:
-	GOOS=windows GOARCH=amd64 CGO_ENABLED=1 \
-	CC=x86_64-w64-mingw32-gcc \
-	$(GO) build $(GOFLAGS) -H=windowsgui -o dist/xlauncher.exe ./src/app
+	GOOS=windows GOARCH=amd64 CGO_ENABLED=0 \
+	$(GO) build $(GOFLAGS) -o dist/xlauncher.exe ./src/app
 
-windows-embed:
-	GOOS=windows GOARCH=amd64 CGO_ENABLED=1 \
-	CC=x86_64-w64-mingw32-gcc \
-	$(GO) build $(GOFLAGS) $(EMBED_FLAGS) -H=windowsgui -o dist/xlauncher-embed.exe ./src/app
-
-# 压缩嵌入文件
-pack:
-	go run tools/embed-packer --input backend=./dist/backend-linux --platform linux --output ./programs/
-
-# 所有平台
-all: linux windows darwin
+# 全部
+all: lib test app examples
 
 clean:
-	rm -rf dist/ programs/
+	rm -rf dist/
 ```
 
 ### 7.3 CI/CD 发布流水线
 
 ```yaml
-# .github/workflows/release.yml
-name: Release
-on:
-  push:
-    tags: 'v*'
+# .github/workflows/ci.yml
+name: CI
+on: [push, pull_request]
 
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.21'
+      - run: go vet ./src/lib/...
+      - run: go test ./src/lib/... -v
+
   build:
     strategy:
       matrix:
@@ -489,10 +437,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
-      - name: Build
-        run: |
-          GOOS=${{ matrix.goos }} GOARCH=${{ matrix.goarch }} \
-          go build -ldflags='-s -w' -o dist/${{ matrix.output }} ./src/app
+        with:
+          go-version: '1.21'
+      - run: go build -ldflags='-s -w' -o dist/${{ matrix.output }} ./src/app
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.output }}
@@ -529,11 +476,13 @@ jobs:
 | Node.js 运行时（minimal） | ~40-50MB | ~12-15MB |
 | Python 运行时（embedded） | ~10-15MB | ~3-5MB |
 
+> 注：`src/app` 独立二进制默认不含 Fyne GUI（CGO 依赖复杂），GUI 模式仅在消费者自己的 main.go 中可选引入。
+
 **示例：LunaTV 嵌入后总大小**
 ```
-xlauncher 启动器  (go:embed 不含 CGO)  7MB
+xlauncher 启动器  (无 gui)            ~5MB
 Node.js runtime  (压缩)              15MB
 standalone.tar.gz                     8MB
 ──────────────────────────────────────
-合计                                  30MB
+合计                                  28MB
 ```
