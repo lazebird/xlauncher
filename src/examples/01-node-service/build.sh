@@ -4,9 +4,9 @@ cd "$(dirname "$0")"
 
 # ---- Platform detection ----
 case "$(uname -s)" in
-  Linux*)  ARCH=linux-x64;  EXT=;            EMBED=node-linux-x64.gz;     TAR_TYPE=tar.xz; NEED_STRIP=1;;
+  Linux*)  ARCH=linux-x64;  EXT=;            EMBED=node-linux-x64.gz;     TAR_TYPE=tar.xz; NEED_STRIP=1; LDFLAGS="-s -w";;
   MINGW*|MSYS*|CYGWIN*)
-           ARCH=win-x64;    EXT=.exe;        EMBED=node-win-x64.exe.gz;  TAR_TYPE=zip;    NEED_STRIP=;;
+           ARCH=win-x64;    EXT=.exe;        EMBED=node-win-x64.exe.gz;  TAR_TYPE=zip;    NEED_STRIP=;  LDFLAGS="-s -w -H=windowsgui";;
   *)       echo "Unsupported platform: $(uname -s)"; exit 1;;
 esac
 
@@ -47,6 +47,6 @@ SIZE=$(stat -c%s "$EMBED" 2>/dev/null || stat -f%z "$EMBED" 2>/dev/null)
 echo "  ${EMBED}: $(( SIZE / 1024 / 1024 )) MB"
 
 echo "=== 01-node-service: build ==="
-go build -ldflags='-s -w' -o "$PROJECT_ROOT/dist/example-node${EXT}" .
+go build -ldflags="${LDFLAGS}" -o "$PROJECT_ROOT/dist/example-node${EXT}" .
 echo "  dist/example-node${EXT}"
 echo "OK"

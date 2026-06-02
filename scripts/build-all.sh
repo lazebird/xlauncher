@@ -10,10 +10,10 @@ go build ./src/lib/...
 echo "--- 独立二进制 ---"
 mkdir -p dist
 case "$(uname -s)" in
-  MINGW*|MSYS*|CYGWIN*) EXT=.exe ;;
-  *)                    EXT=     ;;
+  MINGW*|MSYS*|CYGWIN*) EXT=.exe;  LDFLAGS="-s -w -H=windowsgui" ;;
+  *)                    EXT=;      LDFLAGS="-s -w"                ;;
 esac
-go build -ldflags='-s -w' -o "dist/xlauncher${EXT}" ./src/app
+go build -ldflags="${LDFLAGS}" -o "dist/xlauncher${EXT}" ./src/app
 
 echo "--- 示例 ---"
 bash src/examples/01-node-service/build.sh

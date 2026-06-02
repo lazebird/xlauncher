@@ -12,5 +12,7 @@ func applyPlatformAttributes(cmd *exec.Cmd) {
 		cmd.SysProcAttr = &syscall.SysProcAttr{}
 	}
 	cmd.SysProcAttr.HideWindow = true
-	cmd.SysProcAttr.CreationFlags = syscall.CREATE_NEW_PROCESS_GROUP
+	// CREATE_NO_WINDOW prevents a console window from appearing for child
+	// processes (which are console subsystem) when the parent is GUI subsystem.
+	cmd.SysProcAttr.CreationFlags = syscall.CREATE_NEW_PROCESS_GROUP | 0x08000000
 }
