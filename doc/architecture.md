@@ -1,489 +1,349 @@
 # xlauncher 架构设计
 
-> 统一多程序启动器库 — 架构设计文档
+> 统一多程序启动器库 — 简化版架构
+>
+> 适用版本：重构后
 
 ---
 
 ## 一、设计目标
 
-1. **多程序管理**：同时管理 N 个子进程，支持依赖顺序启动、健康检查、自动重启
-2. **平台抽象**：一套 API 覆盖 Windows/Linux/macOS，进程隐藏、URL 打开等平台差异封装
-3. **分发透明**：库只认 `ProgramDef.Cmd` 字符串路径，不关心二进制是 go:embed 解压来还是安装程序部署来。嵌入与非嵌入的差异完全被消费者消化
-4. **可集成**：既可作为 Go 库被项目引用，也可作为独立二进制通过 YAML 配置驱动
-5. **零循环依赖**：模块分层清晰，底层包不依赖上层包
-6. **最小化外部依赖**：核心库仅依赖 Fyne（GUI 模式），YAML/CLI 解析放在独立二进制内部
+1. **多程序启动**：同时管理 N 个子进程，启动后监控存活
+2. **平台抽象**：一套 API 覆盖 Windows/Linux/macOS，进程创建/隐藏/存活检测/URL 打开封装
+3. **零外部依赖（核心库）**：核心库仅使用标准库，不依赖 Fyne 或其他第三方包
+4. **GUI 分离**：Fyne GUI 作为独立二进制嵌入，修改 GUI 代码不影响业务逻辑编译速度
+5. **最小必要**：只实现两个源项目（LunaTV、NetDiskBox）实际需要的功能，不做推测性设计
 
 ---
 
 ## 二、总体架构
 
 ```
-┌────────────────────────────────────────────────────────────────┐
-│                        应用层 (App)                              │
-│  app.New(cfg) → Run() / RunHeadless()                          │
-│  聚合 config + process + gui(可选) + log + platform             │
-├────────────────────────────────────────────────────────────────┤
-│                                                               │
-│  ┌──────────┐  ┌──────────┐  ┌──────────┐               │
-│  │  process  │  │   gui    │  │   log    │               │
-│  │ 进程管理   │  │ Fyne 界面 │  │ 日志轮转  │               │
-│  │          │  │          │  │          │               │
-│  │ Pool     │  │ Window   │  │ Rotator  │               │
-│  │ Manager  │  │ Card     │  │ Multi    │               │
-│  │ Scheduler│  │ Theme    │  │          │               │
-│  └────┬─────┘  └────┬─────┘  └────┬─────┘               │
-│       │              │             │                     │
-│  ┌────▼──────────────▼─────────────▼──────────────────┐  │
-│  │                      platform                            │  │
-│  │  进程创建 & 隐藏 / URL 打开 / 文件管理器 / 进程组 / 信号  │  │
-│  │  exec_unix.go / exec_windows.go / open_unix.go / ...    │  │
-│  └────────────────────────┬───────────────────────────────┘  │
-│                           │                                  │
-│  ┌────────────────────────▼───────────────────────────────┐  │
-│  │                      config                             │  │
-│  │  LauncherConfig / ProgramDef / HealthCheck / 枚举        │  │
-│  │  纯类型定义 + validate()，零外部依赖                      │  │
-│  └────────────────────────────────────────────────────────┘  │
-└────────────────────────────────────────────────────────────────┘
+┌───────────────────────────────────────────────────────────┐
+│                   app （独立二进制）                        │
+│  src/app/main.go                                          │
+│  YAML 配置驱动，导入核心库                                   │
+│  保留备用，不参与核心设计                                    │
+└──────────────────────┬────────────────────────────────────┘
+                       │ import
+┌──────────────────────▼────────────────────────────────────┐
+│                src/lib 核心库（零外部依赖）                  │
+│                                                           │
+│  xlauncher.go    Run() 顶层 API                           │
+│                                                           │
+│  process/        多程序启动/停止/状态查询                    │
+│                  并行启动，无状态机，无自动重启               │
+│                                                           │
+│  health.go       TCP/HTTP 健康检查                         │
+│                                                           │
+│  platform/       跨平台 exec + IsProcessAlive + OpenURL    │
+│                                                           │
+│  log/            多路日志（每程序独立文件，无轮转）           │
+│                                                           │
+│  config/         类型定义（LauncherConfig 等）              │
+│                                                           │
+│  embed/          解压 + 临时目录工具                        │
+│                                                           │
+│  gui/            //go:embed 嵌入的独立 Fyne 二进制          │
+│                  启动时释放到临时目录 → 子进程运行            │
+└───────────────────────────────────────────────────────────┘
 ```
 
 ### 分层原则
 
-| 层 | 职责 | 依赖方向 | 外部依赖 |
-|----|------|---------|---------|
-| **config** | 纯类型定义 + validate() | 无下层依赖 | **无** |
-| **platform** | OS 差异封装 | → 标准库 | 无 |
-| **process** | 进程生命周期管理 | → config, platform, log | 无 |
-| **log** | 日志轮转写入 | → 标准库 | 无 |
-| **embed** | 解压、临时目录 | → 标准库 | 无 |
-| **gui** | Fyne 图形界面 | → config, process, platform | `fyne.io/fyne/v2` |
-| **app** | 聚合所有子系统 | → 所有下层 | 同下层 |
-| **src/app** | 独立二进制入口 | → app | 同 app |
-
-**关键约束**：
-- `config` 不得导入任何 xlauncher 内部包
-- `process` 不得导入 `gui`（保证 headless 模式不依赖 Fyne）
-- `gui` 可导入 `process`（读取状态渲染界面）
-- `platform` 不得导入 `process` 或 `gui`
-
-### 设计权衡：为什么 config 是独立包
-
-`config` 包的**真实职责**不是"配置管理"，而是**充当库的公共数据类型契约**。它必须独立成包的原因是 Go 依赖图的硬约束：
-
-```
-xlauncher.Run(cfg) → app → process → 需要 ProgramDef 类型
-                                         ↓
-                          ProgramDef 如果在 xlauncher 根包
-                                         ↓
-                          process → xlauncher → app → process
-                                         ↓
-                                  ❌ 循环引用！
-```
-
-所以 `LauncherConfig` / `ProgramDef` 必须放在一个双方都能引用的独立包里。
-
-**config 包不是什么**：它不是"配置管理系统"——它不内置 YAML 解析、不内置 CLI 参数覆写。这些能力只属于 `src/app` 独立二进制。
+| 层 | 职责 | 外部依赖 |
+|----|------|---------|
+| **config** | 纯类型定义 | **无** |
+| **platform** | OS 差异封装（exec/存活检测/open） | 标准库 |
+| **health** | TCP/HTTP 端口健康检查 | 标准库 |
+| **process** | 多程序启动/停止/状态 | config, platform, health |
+| **log** | 多路日志写入 | 标准库 |
+| **embed** | gzip 解压、临时目录 | 标准库 |
+| **gui** | 独立 Fyne 二进制（嵌入） | `fyne.io/fyne/v2`（仅此模块） |
 
 ---
 
-## 三、核心数据流
+## 三、进程管理简化
 
-### 3.1 启动流程
-
-```
-用户
-  │
-  ├── [库模式] xlauncher.Run(cfg)          ← 代码传入 cfg struct
-  │       │                                      (无 YAML/CLI 开销)
-  │       ▼
-  │  ┌───────────┐
-  │  │ Validate  │ ← 校验必需字段、检查循环依赖（所有模式共享）
-  │  └─────┬─────┘
-  │        │ cfg
-  │        ▼
-  │
-  └── [CLI 模式] xlauncher --config=app.yaml
-       │
-       ▼
-  ┌──────────────┐
-  │  cmd/ 内部:   │ ← YAML/CLI 解析只在独立二进制中
-  │  LoadYAML()   │   库的公共 API 不暴露这些
-  │  + ParseCLI() │
-  └──────┬───────┘
-         │ cfg
-         ▼
-  ┌──────────────┐
-  │  App.Init    │
-  │              │
-  │ 1. 初始化日志 │
-  │ 2. 创建 Pool │
-  │ 3. 注册信号   │
-  └──────┬──────┘
-         │
-         ▼
-  ┌────────────────┐
-  │  Pool.StartAll │ ← 拓扑排序 → 分批启动
-  │                │
-  │  Batch 0: [A,B]│── 同时启动 A, B
-  │       │        │   等待健康检查
-  │  Batch 1: [C]  │── C 依赖 A,B 就绪后启动
-  │       │        │   等待健康检查
-  │  Batch 2: [D,E]│── ...
-  └──────┬────────┘
-         │
-         ▼
-  ┌──────────────┐
-  │  GUI / 等待   │ ← GUI 模式：ShowAndRun()
-  │              │    Headless 模式：等待信号
-  └──────┬──────┘
-         │ 退出信号 (Ctrl+C / 窗口关闭 / 所有程序退出)
-         ▼
-  ┌──────────────┐
-  │  Pool.StopAll│ ← 逆序停止（先停依赖方）
-  │  + 清理资源  │ ← 删除临时文件
-  └──────┬──────┘
-         │
-         ▼
-      退出
-```
-
-### 3.2 单个进程生命周期
+### 3.1 状态模型
 
 ```
 ┌─────────┐
-│  pending │  ← 已注册但未启动
+│ 启动中   │  ← process.Start() 调用后
 └────┬────┘
-     │ Start()
-     ▼
-┌──────────┐
-│ starting │  ← 进程已创建，等待健康检查
-└────┬─────┘
      │ 健康检查通过 / 无健康检查
      ▼
-┌──────────┐
-│ running  │  ← 正常运行
-└────┬─────┘
+┌─────────┐
+│ 运行中   │  ← 正常运行
+└────┬────┘
      │
-     ├── 进程主动退出 ────────→ ┌─────────┐
-     │                          │ exited  │ ← 永不重启
-     │                          └─────────┘
-     ├── 进程异常退出 + 可重启 ──→ ┌──────────┐
-     │                          │ restart  │ ← 延迟后重试
-     │                          └────┬─────┘   │
-     │                               └─────────┘ (重启次数 < max)
-     │                                         → exited (重启次数 ≥ max)
-     ├── 进程挂起(健康检查失败) ──→ ┌──────────┐
-     │                             │ hanging  │ ← kill + 重启
-     │                             └──────────┘
-     └── Stop() 主动停止 ────────→ ┌─────────┐
-                                  │ stopped │
-                                  └─────────┘
+     ├── 进程退出 ────────→ ┌─────────┐
+     │                      │ 已停止   │ ← 记录退出，不再重启
+     │                      └─────────┘
+     └── Stop() 主动停止 ──→ ┌─────────┐
+                            │ 已停止   │
+                            └─────────┘
 ```
 
-### 3.3 日志流
+仅 3 个状态：**启动中** → **运行中** → **已停止**。无 restarting/error 状态机。
 
+### 3.2 多程序并行
+
+- 所有程序**同时启动**（goroutine per program）
+- 无依赖顺序，无拓扑排序
+- 每个程序独立等待健康检查
+- `StopAll()` 同时停止所有程序
+
+### 3.3 GUI 状态获取
+
+核心库在启动每个程序后，将程序信息写入**临时状态文件**（JSON）：
+
+```json
+{
+  "programs": [
+    {"id": "node-api", "pid": 12345, "port": 4101, "health_type": "http", "health_url": "http://localhost:4101/health"},
+    {"id": "go-api", "pid": 12346, "port": 4102, "health_type": "tcp"}
+  ]
+}
 ```
-程序 A stdout/stderr
-        │
-        ▼
-  ┌──────────┐      ┌──────────────────┐
-  │ 时间戳前缀 │ ──→ │ RotatingLogger A │ → /logdir/backend.log
-  └──────────┘      └──────────────────┘
 
-程序 B stdout/stderr
-        │
-        ▼
-  ┌──────────┐      ┌──────────────────┐
-  │ 时间戳前缀 │ ──→ │ RotatingLogger B │ → /logdir/search.log
-  └──────────┘      └──────────────────┘
-
-启动器自身日志
-        │
-        ▼
-  ┌──────────┐      ┌────────────────────┐
-  │ log.Printf│ ──→ │ RotatingLogger main │ → /logdir/launcher.log
-  └──────────┘      └────────────────────┘
-```
+GUI 子进程：
+1. 启动时接收状态文件路径作为 CLI 参数
+2. 轮询 `platform.IsProcessAlive(pid)` + 可选端口健康检查
+3. 更新界面状态
 
 ---
 
-## 四、核心接口
+## 四、GUI 分离策略
 
-### 4.1 App — 聚合入口
+借鉴 LunaTV 模式：
 
-```go
-type App struct {
-    config  config.LauncherConfig
-    pool    *process.ProcessPool
-    window  fyne.Window
-    logger  *log.RotatingLogger
-    signals chan os.Signal
-    cleanup []func() // 退出时需要清理的函数列表
-}
-
-func New(cfg config.LauncherConfig) *App
-func (a *App) Run() error           // GUI 模式
-func (a *App) RunHeadless() error   // 无 GUI 模式
-func (a *App) Stop()                // 主动停止
+```
+编译时：
+  src/lib/gui/main.go      → 独立编译为 Fyne 二进制
+  go build -o gui_embed.bin ./
+  
+运行时：
+  核心库通过 //go:embed 嵌入 gui_embed.bin
+  Run() 时：
+    1. 将所有程序状态写入临时 JSON 文件
+    2. 将 gui_embed.bin 释放到临时目录
+    3. 启动子进程：gui_embed.bin --status-file=/tmp/xxx/status.json
+    4. 等待 GUI 子进程退出
 ```
 
-### 4.2 ProcessPool — 多程序管理器
-
-```go
-type ProcessPool struct {
-    managers map[string]*ProcessManager
-    config   config.LauncherConfig
-    mu       sync.RWMutex
-}
-
-func NewPool(cfg config.LauncherConfig) *ProcessPool
-func (p *ProcessPool) StartAll() error              // 拓扑排序 → 分批启动
-func (p *ProcessPool) StopAll()                     // 逆序停止
-func (p *ProcessPool) Get(id string) *ProcessManager
-func (p *ProcessPool) Statuses() map[string]ProcessStatus
-func (p *ProcessPool) Subscribe() <-chan StatusEvent // 状态变更事件
-func (p *ProcessPool) Close()                       // 释放资源
-```
-
-### 4.3 ProcessManager — 单进程管理器
-
-```go
-type ProcessManager struct {
-    def     config.ProgramDef
-    cmd     *exec.Cmd
-    status  ProcessStatus
-    started time.Time
-    health  *healthChecker
-    restarts int
-    ctx     context.Context
-    cancel  context.CancelFunc
-    logW    io.Writer
-    mu      sync.RWMutex
-}
-
-func NewManager(def config.ProgramDef, logW io.Writer) *ProcessManager
-func (pm *ProcessManager) Start() error
-func (pm *ProcessManager) Stop() error      // SIGTERM → 等待 → SIGKILL
-func (pm *ProcessManager) Restart() error
-func (pm *ProcessManager) Status() ProcessStatus
-func (pm *ProcessManager) PID() int
-func (pm *ProcessManager) Wait() error      // 等待进程退出
-```
-
-### 4.4 Scheduler — 启动调度器
-
-```go
-// 拓扑排序输出：每一批是无依赖可并行启动的程序
-func ResolveStartOrder(programs []config.ProgramDef) ([][]config.ProgramDef, error)
-// 检测循环依赖
-func DetectCycle(programs []config.ProgramDef) error
-```
-
-### 4.5 GUI 组件
-
-```go
-// 构建主窗口
-func BuildMainWindow(cfg config.LauncherConfig, pool *process.ProcessPool) fyne.Window
-
-// 程序卡片（widget 接口）
-type ProgramCard struct {
-    widget.Card
-    def     config.ProgramDef
-    manager *process.ProcessManager
-    status  *widget.Label
-    homeBtn *widget.Button
-}
-func NewProgramCard(def config.ProgramDef, pm *process.ProcessManager) *ProgramCard
-```
+优势：
+- 修改 GUI 代码只需重编 gui 目录，核心库不变
+- 核心库不导入 Fyne，编译快，零外部依赖
+- 不需要 GUI 的消费者可以不嵌入 GUI 二进制
 
 ---
 
-## 五、模块依赖图（包级别）
+## 五、核心接口
+
+### 5.1 顶层 API
+
+```go
+// Run 启动所有程序。如果配置了 GUI 模式，启动嵌入的 GUI 子进程。
+func Run(cfg config.LauncherConfig) error
+
+// RunHeadless 启动所有程序，无 GUI，等待信号退出。
+func RunHeadless(cfg config.LauncherConfig) error
+```
+
+### 5.2 config — 类型定义
+
+```go
+type LauncherConfig struct {
+    Programs    []ProgramDef
+    LogDir      string
+    HomePageURL string
+    GUIMode     bool
+    WindowTitle string
+}
+
+type ProgramDef struct {
+    ID          string
+    Cmd         string
+    Args        []string
+    Env         []string
+    WorkDir     string
+    Port        int
+    HealthCheck *HealthCheckDef
+    LogFile     string
+}
+
+type HealthCheckDef struct {
+    Type   HealthCheckType  // "none" | "tcp" | "http"
+    URL    string           // HTTP 检查地址
+    Port   int              // TCP 检查端口
+}
+
+type HealthCheckType string
+
+// ProcessStatus 程序运行状态
+type ProcessStatus int
+
+const (
+    StatusStarting ProcessStatus = iota
+    StatusRunning
+    StatusStopped
+)
+```
+
+去掉了：`RestartDef`、`Duration`、`StatusChangeEvent`、`DependsOn`、`validate.go`、`duration.go`。
+
+### 5.3 process — 进程管理
+
+```go
+// Manager 管理单个程序
+type Manager struct { /* ... */ }
+
+func NewManager(def config.ProgramDef, logW io.Writer) *Manager
+func (m *Manager) Start(ctx context.Context) error
+func (m *Manager) Stop() error
+func (m *Manager) Status() config.ProcessStatus
+func (m *Manager) PID() int
+func (m *Manager) WaitReady(ctx context.Context) error
+func (m *Manager) Wait()  // 等待进程退出
+
+// Pool 管理多个程序
+type Pool struct { /* ... */ }
+
+func NewPool(logger io.Writer) *Pool
+func (p *Pool) Add(cfg config.ProgramDef, logW io.Writer) error
+func (p *Pool) StartAll(ctx context.Context) error
+func (p *Pool) StopAll(ctx context.Context) error
+func (p *Pool) ManagerByID(id string) *Manager
+func (p *Pool) Managers() map[string]*Manager
+```
+
+去掉了：`Subscribe()`、`Restart()`、`shouldRestart()`、`runLoop()` 中的重启逻辑。
+
+### 5.4 platform — 跨平台层
+
+```go
+// StartProcess 启动程序
+func StartProcess(cmdPath string, args, env []string, workDir string, stdWriter io.Writer) (*ProcessHandle, error)
+
+// IsProcessAlive 检测进程是否存活（跨平台）
+func IsProcessAlive(pid int) bool
+
+// OpenURL 打开 URL
+func OpenURL(url string) error
+
+// OpenDir 打开目录
+func OpenDir(dir string) error
+```
+
+新增 `IsProcessAlive`，各平台实现：
+- Unix: `syscall.Kill(pid, syscall.Signal(0))` — signal 0 仅检测存活
+- Windows: `OpenProcess` + `GetExitCodeProcess` → 检查 `STILL_ACTIVE(259)`
+
+### 5.5 log — 日志
+
+```go
+// MultiLogger 管理多个日志文件
+type MultiLogger struct { /* ... */ }
+
+func NewMultiLogger(dir string) *MultiLogger
+func (m *MultiLogger) Get(programID, logFile string) (io.Writer, error)
+func (m *MultiLogger) Close() error
+```
+
+去掉了：`RotatingLogger`、`CleanOldBackups`、`rotateIfNeeded`。每个程序独立文件，但无大小轮转。
+
+### 5.6 embed — 解压工具
+
+保持不变，仅辅助函数。
+
+---
+
+## 六、依赖图
 
 ```
-src/app
+xlauncher.Run()
     │
     ▼
-  xlauncher (app)
-  │  ├──→ config
-  │  ├──→ process ──→ config
-  │  │               ──→ platform
-  │  │               ──→ log
-  │  ├──→ gui ──────→ config
-  │  │               ──→ process (只读: Status())
-  │  │               ──→ platform
-  │  ├──→ log
-  │  └──→ platform
-  │
-  │  src/app ──→ + gopkg.in/yaml.v3   # YAML 只在独立二进制中使用
-  │
-  └── 标准库 + fyne.io/fyne/v2
+  app.New()
+    ├── config (纯类型，零依赖)
+    ├── platform (标准库)
+    ├── process → config + platform + health + log
+    ├── health (标准库 net/http)
+    └── log (标准库 + os)
+    
+  GUI（独立二进制）
+    ├── fyne.io/fyne/v2
+    ├── 读取状态文件 → platform.IsProcessAlive() + net.DialTimeout
+    └── 不导入核心库
 ```
 
-**无循环引用的保证**：
-- `config` 不导入任何 xlauncher 内部包 ✅
-- `platform` 不导入任何 xlauncher 内部包 ✅
-- `log` 不导入任何 xlauncher 内部包 ✅
-- `process` 不导入 `gui` ✅
-- `gui` 只读取 `process` 的状态接口（只读方向）✅
-- `app` 是唯一下层导入者，不向上导入 ✅
+### 外部依赖
 
-### 嵌入/解压辅助工具（独立于核心库）
-
-`embed/` 目录提供可选的解压辅助函数，**不是核心模块**——库的 `process.ProcessManager` 只认 `ProgramDef.Cmd` 字符串路径，不关心二进制从哪里来。
-
-```
-xlauncher/
-├── embed/
-│   ├── extract.go   ← gzip 解压、临时目录管理
-│   └── extract_test.go
-│
-├── core/            ← 核心库：types + process + gui + platform + log
-│   └── ...
-```
+| 组件 | 依赖 | 说明 |
+|------|------|------|
+| 核心库 | **无** | 全部标准库 |
+| gui/ | `fyne.io/fyne/v2` | 独立二进制，不污染核心库 |
+| src/app/ | `gopkg.in/yaml.v3` | 独立二进制，YAML 解析 |
 
 ---
 
-## 六、文件结构
+## 七、文件结构（重构后）
 
 ```
 xlauncher/
-├── go.mod / go.sum / LICENSE / README.md
+├── go.mod
 │
 ├── src/
-│   ├── lib/                     ← 核心库（go get 入口）
-│   │   ├── xlauncher.go         ← Run(), RunHeadless() 顶层 API
+│   ├── lib/                     ← 核心库
+│   │   ├── xlauncher.go         ← Run(), RunHeadless()
 │   │   ├── config/              ← 类型定义（零外部依赖）
-│   │   ├── process/             ← 进程池 / 单进程管理 / 拓扑排序
-│   │   ├── log/                 ← 日志轮转 + 按程序路由
-│   │   ├── platform/            ← 跨平台抽象（exec/open/console）
-│   │   ├── gui/                 ← Fyne GUI（可选）
-│   │   ├── app/                 ← 聚合层：组装所有子系统
-│   │   └── embed/               ← gzip 解压辅助（可选）
+│   │   ├── process/             ← 多程序启动/停止/状态
+│   │   │   ├── manager.go       ← 单进程生命周期
+│   │   │   └── pool.go          ← 多程序聚合
+│   │   ├── log/                 ← 多路日志（无轮转）
+│   │   │   └── multi.go
+│   │   ├── platform/            ← 跨平台 exec + IsProcessAlive
+│   │   │   ├── exec.go
+│   │   │   ├── exec_unix.go
+│   │   │   ├── exec_windows.go
+│   │   │   └── open.go
+│   │   ├── health.go            ← TCP/HTTP 健康检查
+│   │   ├── embed/               ← gzip 解压、临时目录
+│   │   └── gui/                 ← 独立 Fyne 二进制
+│   │       └── main.go
 │   │
-│   ├── app/                     ← 独立二进制入口（YAML + CLI）
-│   └── examples/                ← 使用示例
-│       ├── 01-node-service/     ← 启动一个 Node.js HTTP 服务
-│       ├── 02-go-service/       ← 启动一个 Go HTTP 服务
-│       └── 03-multi-app/        ← Node + Go 同时启动 + GUI 管理
+│   ├── app/                     ← 独立二进制入口（保留备用）
+│   │   ├── main.go
+│   │   └── internal/yamlcfg/
+│   │       └── yaml.go
+│   │
+│   ├── examples/                ← 使用示例
+│   │   ├── 01-node-service/     ← 启动 Node.js HTTP 服务
+│   │   │   ├── main.go + node_*.go + build.sh + server/
+│   │   ├── 02-go-service/       ← 启动 Go HTTP 服务
+│   │   │   ├── main.go + build.sh + server/
+│   │   └── 03-multi-app/        ← 同时启动 backend + frontend
+│   │       ├── main.go + build.sh + backend/ + web/
+│   │
+│   ├── scripts/build-examples.sh     ← 逐个调用各示例 build.sh
+│   └── dist/                    ← 构建输出（.gitignore）
 │
-└── doc/                         ← 设计文档
+└── doc/
     ├── architecture.md
-    ├── config-spec.md
-    ├── platform-notes.md
-    ├── build-and-dist.md
-    └── migration-guide.md
-```
-
-### 导入路径
-
-```go
-// 库引用者:
-import "github.com/lazebird/xlauncher/src/lib"              // Run(), RunHeadless()
-import "github.com/lazebird/xlauncher/src/lib/config"        // LauncherConfig, ProgramDef
-import "github.com/lazebird/xlauncher/src/lib/platform"      // OpenURL, StartProcess
-```
-
-### 各文件职责概要
-
-| 文件 | 行数预估 | 核心职责 |
-|------|---------|---------|
-| `src/lib/xlauncher.go` | ~20 | `Run(cfg)` 和 `RunHeadless(cfg)` 两个顶层函数 |
-| `src/lib/config/config.go` | ~30 | `LauncherConfig` 结构体 + 默认值 |
-| `src/lib/config/program.go` | ~30 | `ProgramDef` 结构体 |
-| `src/lib/config/health.go` | ~25 | `HealthCheckDef` + 类型枚举 |
-| `src/lib/config/restart.go` | ~20 | `RestartDef` + 模式枚举 |
-| `src/lib/config/status.go` | ~15 | `ProcessStatus` 枚举 (iota) |
-| `src/lib/config/validate.go` | ~50 | `Validate()` 必填 + 循环依赖检测 |
-| `src/lib/process/pool.go` | ~150 | `ProcessPool` 多程序聚合 |
-| `src/lib/process/manager.go` | ~200 | `ProcessManager` 单进程生命周期 |
-| `src/lib/process/scheduler.go` | ~60 | 拓扑排序 + 批次分组 |
-| `src/lib/log/rotator.go` | ~80 | 按文件大小轮转的日志写入器 |
-| `src/lib/gui/window.go` | ~80 | 主窗口布局（多程序卡片列表） |
-| `src/lib/gui/card.go` | ~100 | 程序状态卡片 widget |
-| `src/lib/platform/*.go` | ~30 各文件 | 每平台 ~30 行 |
-| `src/lib/app/app.go` | ~100 | `App.Run()` 组装所有子系统 |
-| `src/lib/app/app_test.go` | ~100 | 集成测试 |
-
-### 消费者接入后的项目结构
-
-```
-LunaTV/ (迁移后)
-├── main.go                   ← 保留: 解压 Node.js + 构建环境
-│                               新增: import xlauncher "github.com/lazebird/xlauncher/src/lib"
-│                                     xlauncher.Run(cfg)
-├── programs/                 ← go:embed 目标
-│   ├── node-linux.gz
-│   └── standalone-linux.gz
-├── go.mod                    ← + require github.com/lazebird/xlauncher
-└── (移除 go-launcher/gui/)
-
-NetDiskBox/video/ (迁移后)
-├── apps/
-│   ├── gui/
-│   │   └── main.go           ← 精简为: xlauncher.Run(cfg)
-│   ├── backend/              ← 不变
-│   └── frontend/             ← 不变
-├── go.mod                    ← + require github.com/lazebird/xlauncher
-└── (移除 main_windows.go 等平台代码)
-```
-
-嵌入模式的使用方式（完全在消费者 main.go 中完成，xlauncher 无感知）：
-
-```go
-func main() {
-    nodePath := extractGZ(nodeData, tmpDir)    // ← 消费者自己解压
-    cfg := config.LauncherConfig{
-        Programs: []config.ProgramDef{
-            {ID: "node", Cmd: nodePath}, // ← xlauncher 只拿到路径
-        },
-    }
-    xlauncher.Run(cfg)
-}
+    ├── architecture-review.md
+    └── launcher-comparison.md
 ```
 
 ---
 
-## 七、跨平台策略
+## 八、跨平台策略
 
-详见 [platform-notes.md](./platform-notes.md)，核心策略：
-
-| 能力 | Windows | Linux | macOS |
-|------|---------|-------|-------|
-| 进程创建 | `os/exec` | `os/exec` | `os/exec` |
-| 隐藏窗口 | `CREATE_NO_WINDOW` + `-H=windowsgui` | 设置 `ProcAttr.Pdeathsig` | `SetProcessGroup` |
-| 进程隔离 | `JobObject` | `Setpgid` 进程组 | 进程组 |
-| 打开 URL | `cmd /c start` / `ShellExecute` | `xdg-open` | `open` |
-| 打开目录 | `explorer` | `xdg-open` | `open` |
-| 信号处理 | `SetConsoleCtrlHandler` | `os.Signal` | `os.Signal` |
-| GUI 框架 | Fyne + OpenGL | Fyne + X11/Wayland | Fyne + Cocoa |
-
----
-
-## 八、构建与分发
-
-详见 [build-and-dist.md](./build-and-dist.md)。
-
-核心库不关心分发模式——所有构建方式是消费者的选择：
-
-| 消费者 | 分发方式 | xlauncher 形态 |
-|--------|---------|---------------|
-| LunaTV 嵌入版 | go:embed Node.js + standalone.tar.gz | `xlauncher.Run(cfg)` — Cmd 路径指向 tmpdir |
-| LunaTV 安装版 | NSIS 部署 exe + node + standalone | `xlauncher.Run(cfg)` — Cmd 路径指向安装目录 |
-| NetDiskBox | AppImage / NSIS | `xlauncher.Run(cfg)` — Cmd 路径指向同目录 |
-| 新项目 — 便携 | go:embed 子二进制 | `xlauncher.Run(cfg)` — 消费者自己解压 |
-| 新项目 — 安装 | 安装程序部署文件 | `xlauncher.Run(cfg)` — 直接填路径 |
-
----
-
-## 九、与现有项目的关系
-
-```
-LunaTV go-launcher/  ──────→ 提取 process manager + gui → xlauncher
-                                    │
-NetDiskBox video/apps/gui/ ──→ 提取 platform 层 → xlauncher
-                                    │
-新项目                    ──────→ go get xlauncher 直接使用
-```
-
-详见 [migration-guide.md](./migration-guide.md)。
+| 能力 | Windows | Linux/macOS |
+|------|---------|-------------|
+| 进程创建 | `os/exec` | `os/exec` |
+| 隐藏窗口 | `HideWindow` | 无需处理 |
+| 进程组 | `CREATE_NEW_PROCESS_GROUP` | `Setpgid` |
+| 存活检测 | `OpenProcess` + `GetExitCodeProcess` | `syscall.Kill(pid, 0)` |
+| 打开 URL | `cmd /c start` | `xdg-open` / `open` |
+| 打开目录 | `explorer` | `xdg-open` / `open` |
