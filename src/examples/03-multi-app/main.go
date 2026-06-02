@@ -4,6 +4,7 @@ import (
 	"embed"
 	"os"
 	"path/filepath"
+	"runtime"
 
 	"github.com/lazebird/xlauncher/src/lib/config"
 	"github.com/lazebird/xlauncher/src/lib"
@@ -21,7 +22,11 @@ func extractBinary(name string) (string, error) {
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return "", err
 	}
-	path := filepath.Join(dir, filepath.Base(name))
+	binName := filepath.Base(name)
+	if runtime.GOOS == "windows" {
+		binName += ".exe"
+	}
+	path := filepath.Join(dir, binName)
 	if err := os.WriteFile(path, data, 0755); err != nil {
 		return "", err
 	}

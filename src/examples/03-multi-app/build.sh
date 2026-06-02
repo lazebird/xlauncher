@@ -9,7 +9,12 @@ echo "  backend/backend"
 go build -o web/web          ./web/
 echo "  web/web"
 
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) EXT=.exe ;;
+  *)                    EXT=     ;;
+esac
+
 echo "=== 03-multi-app: build ==="
-go build -ldflags='-s -w' -o "$PROJECT_ROOT/dist/example-multi" .
-echo "  dist/example-multi"
+go build -ldflags='-s -w' -o "$PROJECT_ROOT/dist/example-multi${EXT}" .
+echo "  dist/example-multi${EXT}"
 echo "OK"

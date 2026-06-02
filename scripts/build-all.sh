@@ -9,12 +9,16 @@ go build ./src/lib/...
 
 echo "--- 独立二进制 ---"
 mkdir -p dist
-go build -ldflags='-s -w' -o dist/xlauncher ./src/app
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) EXT=.exe ;;
+  *)                    EXT=     ;;
+esac
+go build -ldflags='-s -w' -o "dist/xlauncher${EXT}" ./src/app
 
 echo "--- 示例 ---"
-go build -ldflags='-s -w' -o dist/example-node  ./src/examples/01-node-service
-go build -ldflags='-s -w' -o dist/example-go    ./src/examples/02-go-service
-go build -ldflags='-s -w' -o dist/example-multi ./src/examples/03-multi-app
+bash src/examples/01-node-service/build.sh
+bash src/examples/02-go-service/build.sh
+bash src/examples/03-multi-app/build.sh
 
 echo ""
 echo "输出:"
