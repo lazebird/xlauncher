@@ -1,23 +1,58 @@
 package main
 
 import (
+	_ "embed"
 	"flag"
-	"fmt"
+	"io"
+	"log"
 	"os"
+	"path/filepath"
 
 	"github.com/lazebird/xlauncher/src/app/internal/yamlcfg"
 	"github.com/lazebird/xlauncher/src/lib"
 )
+
+//go:embed default-config.yaml
+var defaultConfig []byte
 
 func main() {
 	configPath := flag.String("config", "config.yaml", "path to yaml config file")
 	headless := flag.Bool("headless", false, "run without gui")
 	flag.Parse()
 
+	logDir := "data"
+	_ = os.MkdirAll(logDir, 0755)
+
+	logFile, _ := os.OpenFile(filepath.Join(logDir, "xlauncher.log"),
+		os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+	var logWriter io.Writer = os.Stderr
+	if logFile != nil {
+		logWriter = io.MultiWriter(os.Stderr, logFile)
+		defer logFile.Close()
+	}
+	logger := log.New(logWriter, "[xlauncher] ", log.LstdFlags)
+
+	explicitConfig := false
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == "config" {
+			explicitConfig = true
+		}
+	})
+
+	if !explicitConfig {
+		if _, err := os.Stat(*configPath); os.IsNotExist(err) {
+			logger.Printf("config not found at %q, generating default...", *configPath)
+			if err := os.WriteFile(*configPath, defaultConfig, 0644); err != nil {
+				logger.Fatalf("failed to write default config %q: %v", *configPath, err)
+			}
+			logger.Printf("default config written to %q", *configPath)
+			logger.Printf("edit it to suit your needs, then restart xlauncher")
+		}
+	}
+
 	cfg, err := yamlcfg.Load(*configPath)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "error: load config: %v\n", err)
-		os.Exit(1)
+		logger.Fatalf("load config: %v", err)
 	}
 
 	if *headless {
@@ -25,7 +60,6 @@ func main() {
 	}
 
 	if err := xlauncher.Run(cfg); err != nil {
-		fmt.Fprintf(os.Stderr, "error: %v\n", err)
-		os.Exit(1)
+		logger.Fatalf("runtime error: %v", err)
 	}
 }
