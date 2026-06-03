@@ -112,11 +112,15 @@ func (a *App) runWithGUI(ctx context.Context, cancel context.CancelFunc) error {
 		return fmt.Errorf("create cmd dir: %w", err)
 	}
 
-	guiPath, err := findGUIBinary()
-	if err != nil {
-		os.RemoveAll(cmdDir)
-		os.Remove(statusPath)
-		return fmt.Errorf("find gui binary: %w", err)
+	guiPath := a.cfg.GUIBinaryPath
+	if guiPath == "" {
+		var err error
+		guiPath, err = findGUIBinary()
+		if err != nil {
+			os.RemoveAll(cmdDir)
+			os.Remove(statusPath)
+			return fmt.Errorf("find gui binary: %w", err)
+		}
 	}
 
 	updateCtx, updateStop := context.WithCancel(ctx)
@@ -297,11 +301,3 @@ func findGUIBinary() (string, error) {
 	return "", fmt.Errorf("xlauncher-gui not found in PATH or next to executable")
 }
 
-// RunHeadless starts all programs in non-GUI mode and waits for shutdown.
-func (a *App) RunHeadless() error {
-	guiMode := a.cfg.GUIMode
-	a.cfg.GUIMode = false
-	err := a.Run()
-	a.cfg.GUIMode = guiMode
-	return err
-}

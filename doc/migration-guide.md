@@ -319,4 +319,4 @@ require (
 
 1. **单程序回滚**：xlauncher 的 ProcessManager 与现有代码结构相似，回退为直接 `exec.Command` 代价小
 2. **GUI 回滚**：xlauncher/gui 是可选层，退回自建 Fyne 窗口不影响进程管理
-3. **渐进迁移**：可以先只迁移 process 层（headless 模式），GUI 层后续再迁
+3. **渐进迁移**：可以先只迁移 process 层，GUI 层后续再迁

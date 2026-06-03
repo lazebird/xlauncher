@@ -17,7 +17,6 @@ var defaultConfig []byte
 
 func main() {
 	configPath := flag.String("config", "config.json", "path to json config file")
-	headless := flag.Bool("headless", false, "run without gui")
 	flag.Parse()
 
 	logDir := "data"
@@ -53,10 +52,6 @@ func main() {
 	cfg, err := jsoncfg.Load(*configPath)
 	if err != nil {
 		logger.Fatalf("load config: %v", err)
-	}
-
-	if *headless {
-		cfg.GUIMode = false
 	}
 
 	if err := xlauncher.Run(cfg); err != nil {

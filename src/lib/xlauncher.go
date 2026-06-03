@@ -13,12 +13,3 @@ func Run(cfg config.LauncherConfig) error {
 	}
 	return a.Run()
 }
-
-// RunHeadless validates the config and starts all programs without a GUI.
-func RunHeadless(cfg config.LauncherConfig) error {
-	a, err := app.New(cfg)
-	if err != nil {
-		return err
-	}
-	return a.RunHeadless()
-}

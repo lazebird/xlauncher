@@ -20,6 +20,10 @@ type LauncherConfig struct {
 	// GUIMode enables the Fyne-based GUI if true.
 	GUIMode bool `yaml:"gui_mode" json:"gui_mode"`
 
+	// GUIBinaryPath is an optional explicit path to the xlauncher-gui binary.
+	// If set, it is used directly instead of searching next to the executable or PATH.
+	GUIBinaryPath string `yaml:"gui_binary_path,omitempty" json:"gui_binary_path,omitempty"`
+
 	// WindowTitle is the title of the GUI window (GUI mode only).
 	WindowTitle string `yaml:"window_title" json:"window_title"`
 }

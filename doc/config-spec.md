@@ -75,7 +75,7 @@ type LauncherConfig struct {
     WindowHeight int    `yaml:"window_height" json:"window_height"`   // 默认 320
 
     // === 行为 ===
-    Headless     bool   `yaml:"headless" json:"headless"`             // 无 GUI 模式
+
     ExitOnAllExit bool  `yaml:"exit_on_all_exit" json:"exit_on_all_exit"` // 所有程序退出时退出
     ConsoleMode  bool   `yaml:"console_mode" json:"console_mode"`     // 保留控制台（仅开发调试用）
 
@@ -280,8 +280,6 @@ window_width: 480
 window_height: 320
 log_dir: "{exe.dir}"          # 可执行文件所在目录
 exit_on_all_exit: false
-headless: false
-
 programs:
   - id: app
     name: "app"
@@ -348,7 +346,6 @@ xlauncher [全局选项] [程序特定选项]
 
 全局选项:
   --config <file>         加载 YAML 配置文件（默认: ./xlauncher.yaml）
-  --headless              无 GUI 模式
   --log-dir <path>        日志目录覆写
   --window-title <text>   窗口标题覆写
   --exit-on-all-exit      所有程序退出时退出
@@ -388,9 +385,6 @@ xlauncher
 
 # 指定配置文件
 xlauncher --config=/etc/myapp/launcher.yaml
-
-# 无 GUI 模式（CI/后台）
-xlauncher --headless
 
 # 覆写日志目录
 xlauncher --log-dir=/var/log/myapp
@@ -566,7 +560,7 @@ func main() {
 | `WindowTitle` | string | `"xlauncher"` | |
 | `WindowWidth` | int | `480` | |
 | `WindowHeight` | int | `320` | |
-| `Headless` | bool | `false` | |
+
 | `ExitOnAllExit` | bool | `false` | |
 | `ConsoleMode` | bool | `false` | |
 | `LogDir` | string | `"{exe.dir}"` | |
