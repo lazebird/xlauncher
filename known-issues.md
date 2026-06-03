@@ -132,3 +132,186 @@ func (l *RotatingLogger) openFile() error {
 4. `runLoop` 中 `StartProcess` 失敗时调用 `tryEmitLog` 记录原因
 
 **影响文件**: `src/lib/platform/exec.go`、`src/lib/process/health.go`、`src/lib/process/manager.go`、`src/examples/02-go-service/main.go`、`src/examples/03-multi-app/main.go`
+
+## 13. Windows: xlauncher-gui 窗口启动后不能自动到前台 (Medium)
+
+**症状**: xlauncher-gui.exe 启动后窗口显示在任务栏，但窗口本身在桌面背景层（被其他窗口遮挡），需要用户手动点击任务栏或 Alt+Tab 切换。
+
+### 问题分析
+
+这是一个 **Windows 前景窗口锁定策略**与 **Fyne/GLFW 窗口显示机制** 共同作用的问题。
+
+#### 1. 进程架构
+
+```
+xlauncher.exe (console/GUI 子系统)
+  └── exec.Command.Start() ──→ xlauncher-gui.exe (GUI 子系统, -H=windowsgui)
+                                    └── Fyne v2.7.4 → GLFW v3.3 → Win32
+```
+
+xlauncher.exe 作为父进程通过 `exec.CommandContext` 启动 xlauncher-gui.exe，两者通过文件（status file + cmd file）进行 IPC。
+
+#### 2. Windows 前景窗口锁定策略
+
+Windows 的 `SetForegroundWindow()` 受前景锁定策略（Foreground Lock）约束。一个进程只有在以下条件之一满足时才能成功设置前台窗口：
+- 该进程本身就是前台进程
+- 该进程曾是最近接收输入的进程
+- 当前前台进程是该进程的**子进程**
+- 没有任何窗口在前台
+- 当前前台进程刚被该进程启动（短暂的时间窗口内）
+
+#### 3. GLFW 的窗口显示机制
+
+go-gl/glfw v3.3 的 `_glfwPlatformShowWindow` 调用 `ShowWindow(hwnd, SW_SHOWNA)`：
+```c
+void _glfwPlatformShowWindow(_GLFWwindow* window) {
+    ShowWindow(window->win32.handle, SW_SHOWNA);
+}
+```
+
+**`SW_SHOWNA` (Show No Activate) 显示窗口但不激活它**——这是 GLFW 对 Windows 前景锁的妥协：直接激活可能会失败，所以它只显示不激活，安全但被动。
+
+创建窗口时（`window_create`），GLFW 随后会调用 `_glfwPlatformFocusWindow`：
+```c
+void _glfwPlatformFocusWindow(_GLFWwindow* window) {
+    BringWindowToTop(window->win32.handle);
+    SetForegroundWindow(window->win32.handle);
+    SetFocus(window->win32.handle);
+}
+```
+
+`SetForegroundWindow` 的成功与否取决于调用进程的前景特权。
+
+#### 4. Fyne 的窗口创建流程
+
+Fyne v2.7.4 桌面窗口的创建链路：
+
+```
+Show()
+  └─ create()
+       ├─ glfw.WindowHint(glfw.Visible, glfw.False)  → 创建隐藏窗口
+       ├─ glfw.CreateWindow(...)                       → GLFW 创建 Win32 HWND
+       └─ 设置各种回调（resize, close, focus, key, etc.）
+  └─ view.Show()                                       → GLFW → ShowWindow(hwnd, SW_SHOWNA)
+  └─ (无后续 Focus() 调用)
+```
+
+关键点：Fyne 在 `Show()` 中只调用了 `view.Show()`，**没有紧接着调用 `view.Focus()`** 来尝试将窗口前置。`RequestFocus()` 方法存在但仅在用户代码主动调用时触发。
+
+#### 5. 根因链路
+
+```
+Windows 前景锁策略
+  ↓
+xlauncher.exe 是控制台程序（或 GUI 程序），创建子进程 xlauncher-gui.exe
+  ↓
+子进程继承受限的前景特权
+  ↓
+Fyne → GLFW → ShowWindow(hwnd, SW_SHOWNA)  // 窗口显示但不激活
+  ↓
+GLFW → SetForegroundWindow(hwnd)           // Windows 策略拒绝，静默失败
+  ↓
+Fyne 没有在 Show() 后调用 Focus()
+  ↓
+窗口出现在背景层，需要用户手动切换
+```
+
+#### 6. 构建脚本的差异
+
+`build-app.sh` 与 `build-all.sh` 对 xlauncher.exe 的构建参数不一致：
+
+| 脚本 | xlauncher.exe | xlauncher-gui.exe |
+|------|--------------|-------------------|
+| `build-app.sh` | **console** 子系统 (`-H=windowsgui` 未设) | GUI 子系统 (`-H=windowsgui`) |
+| `build-all.sh` | GUI 子系统 (`-H=windowsgui`) | GUI 子系统 (`-H=windowsgui`) |
+
+当 xlauncher.exe 为控制台子系统时（`build-app.sh`），Windows 控制台窗口可能在前台，子进程更难以获得前景特权。
+
+### 解决方案
+
+#### 方案 A：父进程调用 AllowSetForegroundWindow（推荐）
+
+在 xlauncher.exe 启动 xlauncher-gui.exe **之前**，调用 `AllowSetForegroundWindow(ASFW_ANY)` 或指定子进程 PID。这允许子进程调用 `SetForegroundWindow` 成功。
+
+```go
+//go:build windows
+
+package app
+
+import (
+    "syscall"
+    "unsafe"
+)
+
+var (
+    user32               = syscall.NewLazyDLL("user32.dll")
+    procAllowSetForegroundWindow = user32.NewProc("AllowSetForegroundWindow")
+)
+
+const ASFW_ANY = ^uint32(0)
+
+func allowGUIForeground() {
+    procAllowSetForegroundWindow.Call(uintptr(ASFW_ANY))
+}
+```
+
+在 `runWithGUI` 中启动 GUI 进程前调用：
+```go
+allowGUIForeground()
+guiCmd := exec.CommandContext(ctx, guiPath, "--status-file", statusPath, "--cmd-dir", cmdDir)
+guiCmd.Start()
+```
+
+#### 方案 B：在 GUI 进程中延迟调用 Focus
+
+在 Fyne 的 GUI 代码中，窗口显示后延迟调用 `RequestFocus()`：
+
+```go
+func (g *GUI) Run() {
+    // ... 现有代码 ...
+
+    g.window.ShowAndRun()
+    // ShowAndRun 阻塞，所以不能放这里
+}
+
+// 在 pollLoop 第一次 refresh 后请求焦点
+func (g *GUI) pollLoop(cardList *fyne.Container) {
+    // 首次延迟 200ms 后请求焦点
+    time.AfterFunc(200*time.Millisecond, func() {
+        fyne.Do(func() {
+            g.window.RequestFocus()
+        })
+    })
+    // ...
+}
+```
+
+但这在 Windows 前景锁下不一定有效——`RequestFocus()` 调用 `GLFW FocusWindow` → `SetForegroundWindow`，如果进程没有特权一样会被拒绝。
+
+#### 方案 C：合并进程，消除进程间 IPC
+
+将 xlauncher-gui 的功能直接编译进 xlauncher.exe，消除跨进程启动和 IPC。这样 GUI 窗口由主进程直接创建，自然继承前台特权。
+
+```bash
+# 单个二进制，GUI 子系统，直接创建 Fyne 窗口
+go build -ldflags="-s -w -H=windowsgui" -o xlauncher.exe ./src/app
+```
+
+这是最彻底的方案，但需要重构代码结构。
+
+#### 方案 D：使用 SW_SHOW 替代 SW_SHOWNA（不推荐）
+
+修改 GLFW 源码使 `ShowWindow(hwnd, SW_SHOW)` 而非 `SW_SHOWNA`。但这仍然受 Windows 前景锁约束，且需要维护 GLFW fork，不推荐。
+
+### 推荐
+
+**短期**：采用方案 A（`AllowSetForegroundWindow`），改动量最小，能解决多数场景。
+
+**长期**：考虑方案 C（单进程架构），消除进程间通信的复杂性和此类平台兼容问题。如果架构不允许，方案 A 配合 GUI 进程的 `SetForegroundWindow` 重试逻辑可作为次优方案。
+
+### 参考资料
+
+- [Windows Foreground Activation - Microsoft Docs](https://docs.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setforegroundwindow)
+- [AllowSetForegroundWindow function](https://docs.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-allowsetforegroundwindow)
+- GLFW v3.3: `src/win32_window.c` → `_glfwPlatformShowWindow` (SW_SHOWNA), `_glfwPlatformFocusWindow` (SetForegroundWindow)
+- Fyne v2.7.4: `internal/driver/glfw/window.go` → `Show()`, `window_desktop.go` → `create()`
