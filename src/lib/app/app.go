@@ -129,6 +129,7 @@ func (a *App) runWithGUI(ctx context.Context, cancel context.CancelFunc) error {
 	guiCmd.Stderr = a.sysLog.Writer()
 	if err := guiCmd.Start(); err != nil {
 		a.sysLog.Printf("gui start failed: %v", err)
+		fmt.Fprintf(os.Stderr, "[xlauncher] ERROR: gui start failed: %v\n", err)
 		a.pool.StopAll(ctx)
 		a.logger.Close()
 		os.RemoveAll(cmdDir)
