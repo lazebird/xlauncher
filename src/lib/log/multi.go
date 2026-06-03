@@ -3,15 +3,16 @@ package log
 import (
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"sync"
 )
 
-// MultiLogger manages per-program loggers.
+// MultiLogger manages per-program loggers backed by plain os.File (no rotation).
 type MultiLogger struct {
-	mu    sync.RWMutex
-	dir   string
-	logs  map[string]io.WriteCloser
+	mu   sync.RWMutex
+	dir  string
+	logs map[string]io.WriteCloser
 }
 
 // NewMultiLogger creates a MultiLogger that writes logs to dir.
@@ -44,15 +45,17 @@ func (m *MultiLogger) Get(programID, logFile string) (io.Writer, error) {
 		return l, nil
 	}
 
-	ext := filepath.Ext(logFile)
-	name := logFile[:len(logFile)-len(ext)]
-
-	l, err := NewRotatingLogger(m.dir, name+ext, 0, 0)
-	if err != nil {
-		return nil, fmt.Errorf("create logger for %s: %w", programID, err)
+	if err := os.MkdirAll(m.dir, 0755); err != nil {
+		return nil, fmt.Errorf("create log dir: %w", err)
 	}
-	m.logs[logFile] = l
-	return l, nil
+
+	path := filepath.Join(m.dir, logFile)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
+	if err != nil {
+		return nil, fmt.Errorf("open log file %s: %w", path, err)
+	}
+	m.logs[logFile] = f
+	return f, nil
 }
 
 // Close closes all managed loggers.

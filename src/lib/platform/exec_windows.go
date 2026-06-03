@@ -16,3 +16,20 @@ func applyPlatformAttributes(cmd *exec.Cmd) {
 	// processes (which are console subsystem) when the parent is GUI subsystem.
 	cmd.SysProcAttr.CreationFlags = syscall.CREATE_NEW_PROCESS_GROUP | 0x08000000
 }
+
+// IsProcessAlive checks whether a process with the given PID is still running.
+func IsProcessAlive(pid int) bool {
+	const STILL_ACTIVE = 259
+	handle, err := syscall.OpenProcess(syscall.PROCESS_QUERY_INFORMATION, false, uint32(pid))
+	if err != nil {
+		return false
+	}
+	defer syscall.CloseHandle(handle)
+
+	var exitCode uint32
+	err = syscall.GetExitCodeProcess(handle, &exitCode)
+	if err != nil {
+		return false
+	}
+	return exitCode == STILL_ACTIVE
+}

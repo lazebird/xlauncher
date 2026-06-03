@@ -73,7 +73,7 @@ LunaTV 和 NetDiskBox 的启动器都做的事情：
 
 ```
 src/app/main.go (31行)
-  └─ yamlcfg.Load()                  ← YAML → LauncherConfig
+  └─ jsoncfg.Load()                  ← JSON → LauncherConfig
   └─ xlauncher.Run(cfg)              ← 顶层 API (24行)
        └─ app.New(cfg)                ← 组装层 (141行)
             ├─ config.Validate()       ← 配置校验 (98行)
@@ -229,11 +229,11 @@ manager.go (323行)
 
 ### 3.3 外部依赖的代价与收益不符
 
-xlauncher 有两个外部依赖：
+重构前 xlauncher 有两个外部依赖：
 - `fyne.io/fyne/v2`（GUI）
 - `gopkg.in/yaml.v3`（YAML 解析）
 
-yaml.v3 的引入是合理的——它在 `src/app/` 中被使用，且是 Go 生态的事实标准。
+重构后两者都已消除：GUI 分离为独立模块（独立 go.mod），YAML 改为 JSON（标准库 `encoding/json`）。
 
 Fyne 的引入则需要更谨慎的权衡。它为库增加了：
 - ~30 个传递依赖
@@ -391,7 +391,7 @@ xlauncher 的错配在两个层面：
 | 指标 | 当前 | 重构后 |
 |------|------|--------|
 | 核心库 Go 代码 | ~1829 行 | ~800 行 |
-| 外部依赖（核心库） | Fyne + yaml.v3 | **零** |
+| 外部依赖（项目整体） | Fyne + yaml.v3 | **零**（GUI 独立模块不含） |
 | 依赖传递数量 | ~30+ 个 | 0 |
 | GUI 编译影响核心库 | 每次编译都要等 Fyne | 独立编译，互不影响 |
 | 跨平台编译复杂度 | 需处理 Fyne 的 C 依赖 | 核心库无 C 依赖，仅 gui 需处理 |

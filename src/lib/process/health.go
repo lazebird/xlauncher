@@ -11,30 +11,23 @@ import (
 	"github.com/lazebird/xlauncher/src/lib/config"
 )
 
+// Fixed health check parameters.
+const (
+	healthDelay  = 500 * time.Millisecond
+	healthPeriod = 500 * time.Millisecond
+	healthRetry  = 10
+	healthTimeout = 2 * time.Second
+)
+
 // runHealthCheck probes a running process's health according to its HealthCheckDef.
-// It returns nil if the health check passes or if no health check is configured.
-// The ctx is used for cancellation during shutdown.
-// If logWriter is non-nil, individual probe errors are logged as they occur.
+// Returns nil if healthy or no health check configured.
 func runHealthCheck(ctx context.Context, cfg config.ProgramDef, logWriter io.Writer) error {
 	hc := cfg.HealthCheck
 	if hc == nil || hc.Type == config.HealthCheckNone {
 		return nil
 	}
 
-	delay := hc.Delay.Duration
-	if delay <= 0 {
-		delay = 500 * time.Millisecond
-	}
-	period := hc.Period.Duration
-	if period <= 0 {
-		period = 500 * time.Millisecond
-	}
-	retries := hc.Retry
-	if retries <= 0 {
-		retries = 10
-	}
-
-	timer := time.NewTimer(delay)
+	timer := time.NewTimer(healthDelay)
 	select {
 	case <-ctx.Done():
 		timer.Stop()
@@ -44,7 +37,7 @@ func runHealthCheck(ctx context.Context, cfg config.ProgramDef, logWriter io.Wri
 	timer.Stop()
 
 	var lastProbeErr error
-	for i := 0; i < retries; i++ {
+	for i := 0; i < healthRetry; i++ {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -65,11 +58,11 @@ func runHealthCheck(ctx context.Context, cfg config.ProgramDef, logWriter io.Wri
 
 		lastProbeErr = probeErr
 		if logWriter != nil {
-			fmt.Fprintf(logWriter, "health probe %d/%d failed: %v\n", i+1, retries, probeErr)
+			fmt.Fprintf(logWriter, "health probe %d/%d failed: %v\n", i+1, healthRetry, probeErr)
 		}
 
-		if i < retries-1 {
-			timer.Reset(period)
+		if i < healthRetry-1 {
+			timer.Reset(healthPeriod)
 			select {
 			case <-ctx.Done():
 				timer.Stop()
@@ -79,7 +72,7 @@ func runHealthCheck(ctx context.Context, cfg config.ProgramDef, logWriter io.Wri
 		}
 	}
 
-	return fmt.Errorf("health check failed for %s after %d retries: %w", cfg.ID, retries, lastProbeErr)
+	return fmt.Errorf("health check failed for %s after %d retries: %w", cfg.ID, healthRetry, lastProbeErr)
 }
 
 func probeTCP(cfg config.ProgramDef, hc *config.HealthCheckDef) error {
@@ -88,7 +81,7 @@ func probeTCP(cfg config.ProgramDef, hc *config.HealthCheckDef) error {
 		port = cfg.Port
 	}
 	addr := fmt.Sprintf("127.0.0.1:%d", port)
-	conn, err := net.DialTimeout("tcp", addr, 2*time.Second)
+	conn, err := net.DialTimeout("tcp", addr, healthTimeout)
 	if err != nil {
 		return fmt.Errorf("tcp probe %s: %w", addr, err)
 	}
@@ -105,7 +98,7 @@ func probeHTTP(cfg config.ProgramDef, hc *config.HealthCheckDef) error {
 		}
 		url = fmt.Sprintf("http://127.0.0.1:%d/", port)
 	}
-	client := &http.Client{Timeout: 2 * time.Second}
+	client := &http.Client{Timeout: healthTimeout}
 	resp, err := client.Get(url)
 	if err != nil {
 		return fmt.Errorf("http probe %s: %w", url, err)

@@ -14,8 +14,8 @@
 | 维度 | LunaTV | NetDiskBox | xlauncher |
 |---|---|---|---|
 | **Go 代码总量** | ~1015 行 | ~438 行/平台 | 1829 行库 + 56 app + 281 示例 = ~2166 行 |
-| **模块数（包）** | 1（单一 main 包） | 1（单一 main 包） | 8 个包（库）+ 1 app + 1 yamlcfg |
-| **外部依赖（主二进制）** | **零** | Fyne + golang.org/x/sys | Fyne + yaml.v3 |
+| **模块数（包）** | 1（单一 main 包） | 1（单一 main 包） | 8 个包（库）+ 1 app + 1 jsoncfg |
+| **外部依赖（主二进制）** | **零** | Fyne + golang.org/x/sys | **零**（GUI 在独立模块） |
 | **GUI 策略** | 独立子进程（Fyne 在 gui/ 子模块） | 内嵌 Fyne | 内嵌 Fyne（库中） |
 | **测试** | 无 | 无 | 3 个测试文件，266 行 |
 | **构建脚本** | 1247 行 JS | 未知 | 140 行 bash |
@@ -152,7 +152,7 @@ graph TD
 LunaTV 主二进制:       零外部依赖（7 个标准库包）
 LunaTV GUI（单独）:    Fyne（隔离在 gui/ 子模块）
 NetDiskBox:            Fyne（主二进制内）+ backend/config + golang.org/x/sys
-xlauncher:             Fyne（库内）+ yaml.v3
+xlauncher:             **零**（重构后：GUI 分离，YAML→JSON）
 ```
 
 LunaTV 的架构在依赖管理上最优——零外部依赖的主二进制意味着：

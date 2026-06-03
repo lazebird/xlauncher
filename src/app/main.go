@@ -8,15 +8,15 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/lazebird/xlauncher/src/app/internal/yamlcfg"
+	"github.com/lazebird/xlauncher/src/app/internal/jsoncfg"
 	"github.com/lazebird/xlauncher/src/lib"
 )
 
-//go:embed default-config.yaml
+//go:embed default-config.json
 var defaultConfig []byte
 
 func main() {
-	configPath := flag.String("config", "config.yaml", "path to yaml config file")
+	configPath := flag.String("config", "config.json", "path to json config file")
 	headless := flag.Bool("headless", false, "run without gui")
 	flag.Parse()
 
@@ -50,7 +50,7 @@ func main() {
 		}
 	}
 
-	cfg, err := yamlcfg.Load(*configPath)
+	cfg, err := jsoncfg.Load(*configPath)
 	if err != nil {
 		logger.Fatalf("load config: %v", err)
 	}

@@ -7,6 +7,9 @@ echo "=== xlauncher: 全量编译 ==="
 echo "--- 库 ---"
 go build ./src/lib/...
 
+echo "--- GUI 二进制 ---"
+go build -C src/lib/gui -o "$(pwd)/dist/xlauncher-gui" -ldflags="-s -w" .
+
 echo "--- 独立二进制 ---"
 mkdir -p dist
 case "$(uname -s)" in

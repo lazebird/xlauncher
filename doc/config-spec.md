@@ -1,6 +1,8 @@
 # xlauncher 类型与配置规范
 
-> 核心数据类型定义 + 可选 YAML/CLI 配置（仅独立二进制使用）
+> 核心数据类型定义 + 可选 JSON 配置（仅独立二进制使用）
+
+> ⚠️ 部分内容反映重构前的复杂设计。当前简化后已移除 RestartDef、Duration、DependsOn、Validate 循环检测等。实际类型定义以 [config.go](../src/lib/config/config.go) 为准。
 
 ---
 
@@ -23,17 +25,16 @@ xlauncher 的配置体系分为两层：
                             ▼ 只有 src/app 需要
                             │
 ┌──────────────────────────────────────────────────────────┐
-│  层 2：YAML/CLI（src/app 内部）                     │
+│  层 2：JSON 配置（src/app 内部）                     │
 │                                                          │
-│  yaml.Load()  ← 加载 .yaml 文件                           │
-│  cli.Parse()  ← 解析 --flags 覆写 cfg                     │
+│  jsoncfg.Load()  ← 加载 .json 文件                        │
 │                                                          │
-│  引入 gopkg.in/yaml.v3 外部依赖                            │
+│  使用标准库 encoding/json，零外部依赖                       │
 │  库引用者不需要（LunaTV、NetDiskBox 直接在代码中写 cfg）    │
 └──────────────────────────────────────────────────────────┘
 ```
 
-**库引用者只需要层 1**——在代码中直接构建 struct，不碰 YAML：
+**库引用者只需要层 1**——在代码中直接构建 struct：
 
 ```go
 // LunaTV 迁移后

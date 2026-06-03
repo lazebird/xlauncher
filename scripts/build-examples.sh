@@ -6,6 +6,7 @@ cd "$(dirname "$0")/.."
 echo "=== xlauncher: build all examples ==="
 mkdir -p dist
 
+
 bash src/examples/01-node-service/build.sh
 echo ""
 bash src/examples/02-go-service/build.sh

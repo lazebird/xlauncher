@@ -1,7 +1,6 @@
-package gui
+package main
 
 import (
-	"fmt"
 	"image/color"
 
 	"fyne.io/fyne/v2"
@@ -10,34 +9,43 @@ import (
 	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
-	"github.com/lazebird/xlauncher/src/lib/config"
 )
 
-type programCard struct {
-	id       string
-	prog     config.ProgramDef
-	widget   fyne.CanvasObject
-	dot      *canvas.Circle
-	statusL  *widget.Label
-	stopBtn  *widget.Button
-	onStop   func(id string)
+type statusStyle struct {
+	dot  color.Color
+	text string
 }
 
-func newProgramCard(prog config.ProgramDef, onStop func(string)) *programCard {
-	title := widget.NewLabelWithStyle(prog.ID, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
-	var portStr string
-	if prog.Port > 0 {
-		portStr = fmt.Sprintf("Port: %d", prog.Port)
-	} else {
-		portStr = "No port"
-	}
-	portL := widget.NewLabel(portStr)
-	portL.TextStyle = fyne.TextStyle{Italic: true}
+var statusStyles = map[string]statusStyle{
+	"starting": {dot: color.NRGBA{R: 255, G: 152, B: 0, A: 255}, text: "Starting"},
+	"running":  {dot: color.NRGBA{R: 76, G: 175, B: 80, A: 255}, text: "Running"},
+	"stopped":  {dot: color.NRGBA{R: 158, G: 158, B: 158, A: 255}, text: "Stopped"},
+}
 
+func statusStyleFor(s string) statusStyle {
+	if st, ok := statusStyles[s]; ok {
+		return st
+	}
+	return statusStyle{dot: color.NRGBA{R: 33, G: 150, B: 243, A: 255}, text: "Unknown"}
+}
+
+type programCard struct {
+	id      string
+	prog    GuiProgram
+	widget  fyne.CanvasObject
+	dot     *canvas.Circle
+	label   *widget.Label
+	stop    *widget.Button
+	restart *widget.Button
+	openBtn *widget.Button
+}
+
+func newProgramCard(prog GuiProgram, onStop func(string), onRestart func(string), onOpen func(string)) *programCard {
+	title := widget.NewLabelWithStyle(prog.ID, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
 	cmdL := widget.NewLabel(prog.Cmd)
 	cmdL.TextStyle = fyne.TextStyle{Monospace: true}
 
-	st := statusStyleFor(config.StatusUnknown)
+	st := statusStyleFor(prog.Status)
 	dot := &canvas.Circle{
 		FillColor:   st.dot,
 		StrokeColor: st.dot,
@@ -45,40 +53,45 @@ func newProgramCard(prog config.ProgramDef, onStop func(string)) *programCard {
 	}
 	dot.Resize(fyne.NewSize(12, 12))
 
-	statusL := widget.NewLabel(st.text)
+	label := widget.NewLabel(st.text)
 
-	stopBtn := widget.NewButtonWithIcon("Stop", theme.MediaStopIcon(), func() {
+	isRunning := prog.Status == "running"
+
+	stop := widget.NewButtonWithIcon("Stop", theme.MediaStopIcon(), func() {
 		if onStop != nil {
 			onStop(prog.ID)
 		}
 	})
+	if !isRunning {
+		stop.Disable()
+	}
 
-	topRow := container.NewHBox(
-		dot,
-		title,
-		layout.NewSpacer(),
-		portL,
-	)
+	restart := widget.NewButtonWithIcon("Restart", theme.MediaReplayIcon(), func() {
+		if onRestart != nil {
+			onRestart(prog.ID)
+		}
+	})
+	if !isRunning {
+		restart.Disable()
+	}
 
-	infoRow := container.NewHBox(cmdL, layout.NewSpacer(), statusL)
+	openBtn := widget.NewButtonWithIcon("Open", theme.NavigateNextIcon(), func() {
+		if onOpen != nil {
+			onOpen(prog.ID)
+		}
+	})
+	if prog.Port == 0 {
+		openBtn.Disable()
+	}
 
-	btnRow := container.NewHBox(
-		layout.NewSpacer(),
-		stopBtn,
-	)
-
-	content := container.NewBorder(
-		topRow,
-		nil,
-		nil,
-		nil,
-		container.NewVBox(infoRow, btnRow),
-	)
+	top := container.NewHBox(dot, title, layout.NewSpacer())
+	mid := container.NewHBox(cmdL, layout.NewSpacer(), label)
+	btm := container.NewHBox(layout.NewSpacer(), openBtn, restart, stop)
+	inner := container.NewBorder(top, nil, nil, nil, container.NewVBox(mid, btm))
 
 	bg := canvas.NewRectangle(color.White)
 	bg.CornerRadius = 8
-
-	card := container.NewBorder(nil, nil, nil, nil, container.NewStack(bg, container.NewPadded(container.NewPadded(content))))
+	card := container.NewStack(bg, container.NewPadded(container.NewPadded(inner)))
 	card = container.NewPadded(container.NewVBox(card))
 
 	return &programCard{
@@ -86,27 +99,23 @@ func newProgramCard(prog config.ProgramDef, onStop func(string)) *programCard {
 		prog:    prog,
 		widget:  card,
 		dot:     dot,
-		statusL: statusL,
-		stopBtn: stopBtn,
-		onStop:  onStop,
+		label:   label,
+		stop:    stop,
+		restart: restart,
+		openBtn: openBtn,
 	}
 }
 
-func (c *programCard) updateStatus(s config.ProcessStatus) {
+func (c *programCard) updateStatus(s string) {
 	st := statusStyleFor(s)
 	c.dot.FillColor = st.dot
-	c.statusL.SetText(st.text)
+	c.label.SetText(st.text)
 	c.dot.Refresh()
-	// Enable the Stop button only when the process is running.
-	c.setStoppable(s == config.StatusRunning)
-}
-
-func (c *programCard) setStoppable(v bool) {
-	if v {
-		c.stopBtn.Enable()
+	if s == "running" {
+		c.stop.Enable()
+		c.restart.Enable()
 	} else {
-		c.stopBtn.Disable()
+		c.stop.Disable()
+		c.restart.Disable()
 	}
 }
-
-

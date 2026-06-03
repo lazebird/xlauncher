@@ -27,6 +27,7 @@ func extractBinary(name string) (string, error) {
 		binName += ".exe"
 	}
 	path := filepath.Join(dir, binName)
+	os.Remove(path) // 清除旧文件，避免 text file busy
 	if err := os.WriteFile(path, data, 0755); err != nil {
 		return "", err
 	}
