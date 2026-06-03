@@ -30,7 +30,7 @@
     "launcher": {
         "go_version": "1.22",
         "min_go": "1.21",
-        "module": "github.com/lazebird/xlauncher"
+        "module": "codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher"
     },
     "platforms": {
         "windows/amd64": {
@@ -93,9 +93,9 @@ package main
 
 import (
     "embed"
-    "github.com/lazebird/xlauncher/src/lib"
-    "github.com/lazebird/xlauncher/src/lib/config"
-    "github.com/lazebird/xlauncher/src/lib/embed"
+    "codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher/src/lib"
+    "codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher/src/lib/config"
+    "codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher/src/lib/embed"
 )
 
 //go:embed programs/node-linux.gz programs/standalone-linux.gz
@@ -137,7 +137,7 @@ src/lib/embed/
 
 ```go
 // 消费者使用示例
-import xembed "github.com/lazebird/xlauncher/src/lib/embed"
+import xembed "codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher/src/lib/embed"
 
 tmp, _ := xembed.NewTempManager("myapp")
 defer tmp.Cleanup()

@@ -453,8 +453,8 @@ func ValidatePrograms(programs []ProgramDef) error
 package main
 
 import (
-    "github.com/lazebird/xlauncher"
-    "github.com/lazebird/xlauncher/config"
+    "codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher"
+    "codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher/config"
 )
 
 func main() {
@@ -495,9 +495,9 @@ package main
 
 import (
     _ "embed"
-    "github.com/lazebird/xlauncher"
-    "github.com/lazebird/xlauncher/config"
-    "github.com/lazebird/xlauncher/embed"   // 可选解压辅助
+    "codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher"
+    "codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher/config"
+    "codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher/embed"   // 可选解压辅助
 )
 
 //go:embed programs/node-linux.gz
@@ -538,8 +538,8 @@ func main() {
 package main
 
 import (
-    "github.com/lazebird/xlauncher/config"
-    "github.com/lazebird/xlauncher/app"
+    "codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher/config"
+    "codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher/app"
 )
 
 func main() {

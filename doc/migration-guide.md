@@ -88,8 +88,8 @@ package main
 
 import (
     _ "embed"
-    "github.com/lazebird/xlauncher"
-    "github.com/lazebird/xlauncher/config"
+    "codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher"
+    "codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher/config"
 )
 
 //go:embed programs/node-linux.gz
@@ -276,7 +276,7 @@ func main() {
 
 ```
 Step 1: 引入依赖
-  go get github.com/lazebird/xlauncher@latest
+  go get codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher@latest
 
 Step 2: 替换进程管理
   原: exec.Command / os.StartProcess / 手动监控
@@ -295,7 +295,7 @@ Step 4: 替换构建
 
 ```
 require (
-    github.com/lazebird/xlauncher v0.1.0
+    codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher v0.1.0
     fyne.io/fyne/v2 v2.5.0        // 如果使用 GUI 模式
 )
 ```

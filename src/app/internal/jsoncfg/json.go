@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/lazebird/xlauncher/src/lib/config"
+	"codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher/src/lib/config"
 )
 
 func Load(path string) (config.LauncherConfig, error) {

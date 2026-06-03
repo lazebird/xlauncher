@@ -1,8 +1,8 @@
 package xlauncher
 
 import (
-	"github.com/lazebird/xlauncher/src/lib/app"
-	"github.com/lazebird/xlauncher/src/lib/config"
+	"codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher/src/lib/app"
+	"codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher/src/lib/config"
 )
 
 // Run validates the config and starts all programs with GUI mode.

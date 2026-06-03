@@ -13,9 +13,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/lazebird/xlauncher/src/lib/config"
-	xlog "github.com/lazebird/xlauncher/src/lib/log"
-	"github.com/lazebird/xlauncher/src/lib/process"
+	"codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher/src/lib/config"
+	xlog "codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher/src/lib/log"
+	"codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher/src/lib/process"
 )
 
 // App orchestrates the full lifecycle of managed programs.

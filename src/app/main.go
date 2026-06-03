@@ -8,8 +8,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/lazebird/xlauncher/src/app/internal/jsoncfg"
-	"github.com/lazebird/xlauncher/src/lib"
+	"codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher/src/app/internal/jsoncfg"
+	"codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher/src/lib"
 )
 
 //go:embed default-config.json
