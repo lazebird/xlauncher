@@ -44,7 +44,6 @@ func main() {
 	}
 
 	cfg := config.LauncherConfig{
-		GUIMode:     true,
 		WindowTitle: "xlauncher - Multi App",
 		Programs: []config.ProgramDef{
 			{

@@ -144,22 +144,19 @@ GUI 子进程：
 ### 5.1 顶层 API
 
 ```go
-// Run 启动所有程序。如果配置了 GUI 模式，启动嵌入的 GUI 子进程。
+// Run 启动所有程序和 GUI 窗口，等待信号退出。
 func Run(cfg config.LauncherConfig) error
-
-// RunHeadless 启动所有程序，无 GUI，等待信号退出。
-func RunHeadless(cfg config.LauncherConfig) error
 ```
 
 ### 5.2 config — 类型定义
 
 ```go
 type LauncherConfig struct {
-    Programs    []ProgramDef
-    LogDir      string
-    HomePageURL string
-    GUIMode     bool
-    WindowTitle string
+    Programs      []ProgramDef
+    LogDir        string
+    HomePageURL   string
+    GUIBinaryPath string  // 可选，xlauncher-gui 路径
+    WindowTitle   string
 }
 
 type ProgramDef struct {
@@ -295,7 +292,7 @@ xlauncher/
 │
 ├── src/
 │   ├── lib/                     ← 核心库
-│   │   ├── xlauncher.go         ← Run(), RunHeadless()
+│   │   ├── xlauncher.go         ← Run()
 │   │   ├── config/              ← 类型定义（零外部依赖）
 │   │   ├── process/             ← 多程序启动/停止/状态
 │   │   │   ├── manager.go       ← 单进程生命周期

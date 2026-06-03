@@ -49,13 +49,9 @@ case <-ctx.Done():
 
 **修复**: 改用 `sync.Once` + 共享 channel，确保 `signal.Notify` 只在 App 生命周期中注册一次。
 
-## 6. 示例 02-go-service 没有 GUI 模式 (Low)
+## 6. (已过时) 示例的 GUI 问题 (Low)
 
-**症状**: 运行后只有日志输出，没有 GUI 窗口。
-
-**根因**: 使用 `RunHeadless()` 且未设置 `GUIMode: true`。
-
-**修复**: 改用 `Run()` + `GUIMode: true` + `WindowTitle`。
+> `xlauncher` 重构后 `Run()` 始终启动 GUI，`RunHeadless` 和 `GUIMode` 已移除。此 issue 不再适用。
 
 ## 7. 示例引用的子目录不存在 (Low)
 

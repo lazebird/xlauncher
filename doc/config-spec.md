@@ -2,7 +2,7 @@
 
 > 核心数据类型定义 + 可选 JSON 配置（仅独立二进制使用）
 
-> ⚠️ 部分内容反映重构前的复杂设计。当前简化后已移除 RestartDef、Duration、DependsOn、Validate 循环检测等。实际类型定义以 [config.go](../src/lib/config/config.go) 为准。
+> ⚠️ 此文档反映简化前的设计。当前 `xlauncher` 已大幅简化：移除了 `GUIMode`、`ConsoleMode`、`ExitOnAllExit`、`WindowWidth/Height`、`ExitTimeout`、`RestartDef`、`DependsOn`、`StartOrder`、`Optional` 等字段。实际类型定义以 [config.go](../src/lib/config/config.go) 为准。`Run()` 始终启动 GUI，不再区分 console/headless 模式。
 
 ---
 
@@ -66,29 +66,32 @@ xlauncher.Run(cfg)
 
 ### 1.1 LauncherConfig（全局）
 
+> 当前简化后的实际定义（以 [config.go](../src/lib/config/config.go) 为准）：
+
 ```go
 // LauncherConfig 启动器全局配置
 type LauncherConfig struct {
-    // === 窗口 ===
-    WindowTitle  string `yaml:"window_title" json:"window_title"`
-    WindowWidth  int    `yaml:"window_width" json:"window_width"`     // 默认 480
-    WindowHeight int    `yaml:"window_height" json:"window_height"`   // 默认 320
+    // Programs 是待管理的程序列表（必需: 至少一个）。
+    Programs []ProgramDef `yaml:"programs" json:"programs"`
 
-    // === 行为 ===
+    // LogDir 是程序日志文件目录，空值默认为 "data"。
+    LogDir string `yaml:"log_dir" json:"log_dir"`
 
-    ExitOnAllExit bool  `yaml:"exit_on_all_exit" json:"exit_on_all_exit"` // 所有程序退出时退出
-    ConsoleMode  bool   `yaml:"console_mode" json:"console_mode"`     // 保留控制台（仅开发调试用）
+    // HomePageURL 是 GUI 主页按钮打开的 URL。
+    HomePageURL string `yaml:"homepage_url" json:"homepage_url"`
 
-    // === 日志目录（全局） ===
-    LogDir       string `yaml:"log_dir" json:"log_dir"`               // 默认: 可执行文件所在目录
+    // GUIBinaryPath 可选指定 xlauncher-gui 二进制路径。
+    // 为空时自动搜索可执行文件同目录和 PATH。
+    GUIBinaryPath string `yaml:"gui_binary_path,omitempty" json:"gui_binary_path,omitempty"`
 
-    // === 程序列表 ===
-    Programs     []ProgramDef `yaml:"programs" json:"programs"`       // 必需: 至少一个
-
-    // === 高级 ===
-    ExitTimeout  int    `yaml:"exit_timeout" json:"exit_timeout"`     // 停止程序超时秒数（默认 10）
+    // WindowTitle 是 GUI 窗口标题。
+    WindowTitle string `yaml:"window_title" json:"window_title"`
 }
 ```
+
+已移除字段：`GUIMode`、`ConsoleMode`、`WindowWidth`、`WindowHeight`、`ExitOnAllExit`、`ExitTimeout`。
+
+> 以下 1.2-1.5 节反映简化前的复杂设计，仅作历史参考。当前实际类型见 [config.go](../src/lib/config/config.go)。
 
 ### 1.2 ProgramDef（单个程序）
 
@@ -348,8 +351,6 @@ xlauncher [全局选项] [程序特定选项]
   --config <file>         加载 YAML 配置文件（默认: ./xlauncher.yaml）
   --log-dir <path>        日志目录覆写
   --window-title <text>   窗口标题覆写
-  --exit-on-all-exit      所有程序退出时退出
-  --console               保留控制台窗口（调试用）
   --help                  显示帮助
 
 程序特定选项:
@@ -392,8 +393,8 @@ xlauncher --log-dir=/var/log/myapp
 # 覆写单个程序的命令和参数
 xlauncher --backend.cmd=./backend-v2 --backend.args="--port 4000"
 
-# 调试模式：保留控制台
-xlauncher --console
+# 无控制台选项（xlauncher 始终启动 GUI）
+xlauncher
 ```
 
 ---
@@ -458,20 +459,12 @@ func main() {
         Programs: []config.ProgramDef{
             {
                 ID:  "backend",
-                Name: "后端服务",
                 Cmd: "./backend",
-                HomepageURL: "http://localhost:8080",
-                HealthCheck: config.HealthCheckDef{
-                    Type: config.HealthCheckPort,
+                Port: 8080,
+                HealthCheck: &config.HealthCheckDef{
+                    Type: config.HealthCheckTCP,
                     Port: 8080,
                 },
-            },
-            {
-                ID:    "search",
-                Name:  "搜索引擎",
-                Cmd:   "./search-engine",
-                Optional: true,
-                DependsOn: []string{"backend"},
             },
         },
     }
@@ -508,14 +501,13 @@ func main() {
     // xlauncher 只认路径
     cfg := config.LauncherConfig{
         WindowTitle: "我的应用 (便携版)",
+        HomePageURL: "http://localhost:8080",
         Programs: []config.ProgramDef{
             {
                 ID:   "backend",
-                Name: "后端服务",
                 Cmd:  filepath.Join(tmpDir, "node"),
                 Args: []string{"server.js"},
                 Env:  env,
-                HomepageURL: "http://localhost:8080",
             },
         },
     }
@@ -555,29 +547,4 @@ func main() {
 
 ## 六、默认值汇总
 
-| 字段 | 类型 | 默认值 | 说明 |
-|------|------|--------|------|
-| `WindowTitle` | string | `"xlauncher"` | |
-| `WindowWidth` | int | `480` | |
-| `WindowHeight` | int | `320` | |
-
-| `ExitOnAllExit` | bool | `false` | |
-| `ConsoleMode` | bool | `false` | |
-| `LogDir` | string | `"{exe.dir}"` | |
-| `ExitTimeout` | int | `10` | 秒 |
-| `TempDir` | string | `os.TempDir()` | |
-| `ProgramDef.Name` | string | `=ID` | |
-| `ProgramDef.Dir` | string | `"{exe.dir}"` | |
-| `ProgramDef.LogFile` | string | `"{id}.log"` | |
-| `ProgramDef.LogStdout` | bool | `false` | |
-| `ProgramDef.ShowInGUI` | bool | `true` | |
-| `ProgramDef.StartOrder` | int | `0` | |
-| `ProgramDef.Optional` | bool | `false` | |
-| `HealthCheck.Type` | string | `"process"` | |
-| `HealthCheck.Interval` | int | `2` | 秒 |
-| `HealthCheck.Timeout` | int | `30` | 秒 |
-| `HealthCheck.Retries` | int | `3` | |
-| `Restart.Mode` | string | `"on-failure"` | |
-| `Restart.MaxRetries` | int | `3` | |
-| `Restart.Delay` | int | `2` | 秒 |
-| `Restart.Backoff` | bool | `true` | |
+> 简化后字段大幅减少，默认值见 [config.go](../src/lib/config/config.go) 和 [app.go](../src/lib/app/app.go) 中的初始化逻辑。

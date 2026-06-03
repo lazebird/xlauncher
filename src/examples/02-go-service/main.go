@@ -52,7 +52,6 @@ func main() {
 				},
 			},
 		},
-		GUIMode:     true,
 		WindowTitle: "xlauncher - Go Service",
 		HomePageURL: "http://localhost:4102",
 		LogDir:      "./data",

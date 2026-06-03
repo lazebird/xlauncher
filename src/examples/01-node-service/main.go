@@ -80,7 +80,6 @@ func main() {
 				},
 			},
 		},
-		GUIMode:     true,
 		WindowTitle: "xlauncher - Node Service",
 		HomePageURL: "http://localhost:4101",
 		LogDir:      "./data",

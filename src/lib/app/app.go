@@ -88,14 +88,7 @@ func (a *App) Run() error {
 
 	a.sysLog.Println("all programs started")
 
-	if a.cfg.GUIMode {
-		return a.runWithGUI(ctx, cancel)
-	}
-
-	<-a.initSignal().sigCh
-	a.sysLog.Println("shutting down...")
-	a.pool.StopAll(ctx)
-	return a.logger.Close()
+	return a.runWithGUI(ctx, cancel)
 }
 
 func (a *App) runWithGUI(ctx context.Context, cancel context.CancelFunc) error {

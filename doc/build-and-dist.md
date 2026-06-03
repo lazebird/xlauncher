@@ -461,7 +461,7 @@ jobs:
 
 - **向后兼容**：`LauncherConfig` 字段增加不改删，弃用字段标记 `Deprecated`
 - **YAML 兼容**：旧版配置文件在新版 xlauncher 上始终可用
-- **API 兼容**：公共接口（`Run`, `RunHeadless`, `NewPool`）签名不变
+- **API 兼容**：公共接口（`Run`, `NewPool`）签名不变
 - **嵌入格式兼容**：`programs/*.gz` 格式稳定后不再更改
 
 ---
