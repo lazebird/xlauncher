@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher/src/app/internal/jsoncfg"
+	applog "codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher/src/lib/log"
 	"codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher/src/lib"
 )
 
@@ -24,9 +25,9 @@ func main() {
 
 	logFile, _ := os.OpenFile(filepath.Join(logDir, "xlauncher.log"),
 		os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
-	var logWriter io.Writer = os.Stderr
+	var logWriter io.Writer = applog.Stderr
 	if logFile != nil {
-		logWriter = io.MultiWriter(os.Stderr, logFile)
+		logWriter = io.MultiWriter(applog.Stderr, logFile)
 		defer logFile.Close()
 	}
 	logger := log.New(logWriter, "[xlauncher] ", log.LstdFlags)

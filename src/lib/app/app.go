@@ -10,6 +10,7 @@ import (
 
 	"codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher/src/lib/config"
 	"codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher/src/lib/gui"
+	applog "codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher/src/lib/log"
 	"codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher/src/lib/process"
 )
 
@@ -138,7 +139,7 @@ func (a *App) setupLogger() error {
 	if err != nil {
 		return err
 	}
-	a.logw = io.MultiWriter(os.Stderr, f)
+	a.logw = io.MultiWriter(applog.Stderr, f)
 	return nil
 }
 
