@@ -3,6 +3,8 @@ package gui
 import (
 	"fmt"
 	"net/url"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"fyne.io/fyne/v2"
@@ -197,6 +199,10 @@ func (g *GUI) onOpenLogDir() {
 	if g.cfg.LogDir == "" {
 		return
 	}
-	u := &url.URL{Scheme: "file", Path: g.cfg.LogDir}
+	path := filepath.ToSlash(g.cfg.LogDir)
+	if !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+	u := &url.URL{Scheme: "file", Path: path}
 	g.fyneApp.OpenURL(u)
 }

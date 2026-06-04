@@ -114,6 +114,9 @@ func (c *programCard) updateStatus(s string) {
 	if s == "running" {
 		c.stop.Enable()
 		c.restart.Enable()
+	} else if s == "stopped" {
+		c.stop.Disable()
+		c.restart.Enable()
 	} else {
 		c.stop.Disable()
 		c.restart.Disable()
