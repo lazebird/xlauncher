@@ -135,7 +135,7 @@ func (a *App) setupLogger() error {
 		return err
 	}
 
-	f, err := os.OpenFile(filepath.Join(abs, "xlauncher.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+	f, err := os.OpenFile(filepath.Join(abs, "xlauncher.log"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
 	if err != nil {
 		return err
 	}
@@ -149,7 +149,7 @@ func (a *App) programLogger(id string) io.Writer {
 		wd, _ := os.Getwd()
 		dir = filepath.Join(wd, dir)
 	}
-	f, err := os.OpenFile(filepath.Join(dir, id+".log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+	f, err := os.OpenFile(filepath.Join(dir, id+".log"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
 	if err != nil {
 		return a.logw
 	}
