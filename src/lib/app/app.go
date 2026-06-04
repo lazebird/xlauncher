@@ -128,6 +128,8 @@ func (a *App) setupLogger() error {
 		}
 		abs = filepath.Join(wd, abs)
 	}
+	// 将解析后的绝对路径写回配置，供 GUI 层打开日志目录时使用
+	a.cfg.LogDir = abs
 	if err := os.MkdirAll(abs, 0755); err != nil {
 		return err
 	}
