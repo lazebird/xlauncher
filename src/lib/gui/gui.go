@@ -34,6 +34,7 @@ type Config struct {
 	Title    string
 	Homepage string
 	LogDir   string
+	IconPath string
 
 	// Status returns the current snapshot of all programs.
 	// Called periodically from a background goroutine.
@@ -83,6 +84,12 @@ func Run(cfg Config) error {
 	}
 	g.window = g.fyneApp.NewWindow(title)
 	g.window.Resize(fyne.NewSize(520, 480))
+
+	if cfg.IconPath != "" {
+		if res, err := fyne.LoadResourceFromPath(cfg.IconPath); err == nil {
+			g.window.SetIcon(res)
+		}
+	}
 
 	g.statusL = widget.NewLabel("starting...")
 	g.statusL.TextStyle = fyne.TextStyle{Italic: true}

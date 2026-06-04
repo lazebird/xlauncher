@@ -19,6 +19,9 @@ type LauncherConfig struct {
 
 	// WindowTitle is the title of the GUI window.
 	WindowTitle string `yaml:"window_title" json:"window_title"`
+
+	// IconPath is the path to the window icon file (.png or .ico).
+	IconPath string `yaml:"icon_path" json:"icon_path"`
 }
 
 // ProgramDef defines a single managed program.

@@ -53,6 +53,7 @@ func (a *App) Run() error {
 		Title:    a.cfg.WindowTitle,
 		Homepage: a.cfg.HomePageURL,
 		LogDir:   a.cfg.LogDir,
+		IconPath: a.cfg.IconPath,
 		Status: func() []gui.ProgramStatus {
 			items := a.pool.Snapshot()
 			progs := make([]gui.ProgramStatus, len(items))
