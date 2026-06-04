@@ -13,12 +13,11 @@ LunaTV (go-launcher/)       NetDiskBox (video/apps/gui/)
     ┌─────────────────────────────────────┐
     │         xlauncher (统一库)           │
     │                                     │
-    │  提取模式        适配模式             │
-    │  process/   ←   main.go 的进程管理    │
-    │  gui/       ←   main.go 的 Fyne 界面  │
-    │  platform/  ←   两套平台代码合并       │
-    │  log/       ←   新建                  │
-    │  config/    ←   从硬编码提取           │
+    │  xlauncher.Run(cfg)                  │
+    │    ├─ process/    进程池管理         │
+    │    ├─ gui/        Fyne 窗口          │
+    │    ├─ platform/   跨平台 exec        │
+    │    └─ config/     类型定义           │
     └─────────────────────────────────────┘
 ```
 
@@ -52,8 +51,8 @@ LunaTV/
 │   └── standalone-linux.gz
 │
 └── (移除)
-    ├── gui/               ← 由 xlauncher/gui 替代
-    ├── build.js           ← 由 xlauncher/tools/embed-packer 替代
+    ├── gui/               ← 由 xlauncher 的 gui 包替代
+    ├── build.js           ← 由 xlauncher 的构建脚本替代
     └── ...
 ```
 
@@ -74,7 +73,7 @@ func main() {
     nodeCmd.Env = env
     nodeCmd.Start()
 
-    // 4. 启动 Fyne GUI（自身进程）
+    // 4. 启动 Fyne GUI
     a := app.New()
     w := a.NewWindow("LunaTV")
     // ... 状态显示、按钮绑定 ...
@@ -89,7 +88,7 @@ package main
 import (
     _ "embed"
     "codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher"
-    "codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher/config"
+    "codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher/src/lib/config"
 )
 
 //go:embed programs/node-linux.gz
@@ -108,30 +107,15 @@ func main() {
         Programs: []config.ProgramDef{
             {
                 ID:   "node",
-                Name: "Node.js 服务",
                 Cmd:  "{tmpdir}/lunatv/node",
-                // 嵌入数据由 xlauncher 自动解压管理
-                Embedded: config.EmbeddedData{
-                    Data:     nodeData,
-                    Compress: true,
-                },
-                Env: env,
-                HealthCheck: config.HealthCheckDef{
-                    Type: config.HealthCheckPort,
-                    Port: 3000,
-                },
+                Args: []string{"server.js"},
+                Env:  env,
+                Port: 3000,
             },
             {
-                ID:   "standalone",
-                Name: "业务应用",
-                Cmd:  "{tmpdir}/lunatv/server.js",
-                Embedded: config.EmbeddedData{
-                    Data:     standaloneData,
-                    Compress: true,
-                },
-                Env:         env,
-                DependsOn:   []string{"node"},
-                HomepageURL: "http://localhost:3000",
+                ID:  "standalone",
+                Cmd: "{tmpdir}/lunatv/server.js",
+                Env: env,
             },
         },
     }
@@ -139,19 +123,18 @@ func main() {
 }
 ```
 
-### 2.4 LunaTV 迁移检查清单
+> **注意**: 迁移后 xlauncher 的模块导入路径为 `codeup.aliyun.com/.../xlauncher`（根包名为 xlauncher），`config` 包为 `.../xlauncher/src/lib/config`。
 
-| 项目 | 迁移前 | 迁移后 | 备注 |
-|------|--------|--------|------|
-| 解压 Node.js | `main.go` 手动解压 | `xlauncher/embed.Extract()` | 逻辑简化 |
-| 环境变量构建 | `main.go` `buildEnv()` | **保留** | 业务逻辑不变 |
-| 启动 Node.js | `main.go` `exec.Command` | `ProcessManager.Start()` | |
-| Fyne 窗口 | `gui/main.go` 自建 | `xlauncher/gui.BuildMainWindow()` | |
-| 状态更新 | `gui/main.go` 手动绑定 | `ProgramCard` 组件自动订阅 | |
-| 主页按钮 | `gui/main.go` 硬编码 URL | `ProgramDef.HomepageURL` 配置化 | |
-| 日志目录 | `gui/main.go` 硬编码路径 | `LauncherConfig.LogDir` 配置化 | |
-| 构建脚本 | `build.js` 627 行 | `Makefile` + `tools/embed-packer` | 大幅简化 |
-| 退出信号 | `gui/gui_interrupt.go` | `App.Run()` 内置信号处理 | |
+### 2.4 迁移检查清单
+
+| 项目 | 迁移前 | 迁移后 |
+|------|--------|--------|
+| 解压 Node.js | `main.go` 手动解压 | **保留**（xlauncher 不管理嵌入） |
+| 环境变量构建 | `main.go` `buildEnv()` | **保留**（业务逻辑不变） |
+| 启动 Node.js | `main.go` `exec.Command` | `xlauncher.Run()` 内部处理 |
+| Fyne 窗口 | `gui/main.go` 自建 | xlauncher 内置 Fyne 窗口 |
+| 状态更新 | `gui/main.go` 手动绑定 | xlauncher 自动轮询更新 |
+| 构建脚本 | `build.js` 627 行 | `go build ./src/app` |
 
 ---
 
@@ -163,7 +146,7 @@ func main() {
 NetDiskBox (video/apps/gui/)
 ├── main.go               ← Fyne GUI + 搜索后端进程 + 浏览器打开
 ├── main_windows.go       ← Windows Job Object + CREATE_NO_WINDOW
-│
+
 NetDiskBox (video/apps/backend/process/)
 ├── manager.go            ← pansou 搜索的内部进程管理器
 │                           自动重启 + 健康检查（HTTP）
@@ -173,106 +156,49 @@ NetDiskBox (video/apps/backend/process/)
 
 ```
 video/apps/gui/main.go
-  └── main.go ← 精简为 xlauncher.Run(cfg)
+  └── 精简为 xlauncher.Run(cfg)
        └── (移除)
            ├── main_windows.go    ← 由 xlauncher/platform 替代
            ├── 进程管理逻辑        ← 由 xlauncher/process 替代
-           └── Fyne 直接操作      ← 由 xlauncher/gui 替代
-
-video/apps/backend/process/manager.go
-  └── 内部保留：pansou 的特殊管理逻辑
-  └── 或重构为：使用 xlauncher/process 作为底层
+           └── Fyne 直接操作      ← 由 xlauncher 内置 GUI 替代
 ```
 
-### 3.3 两级管理架构处理
-
-NetDiskBox 当前有**两级进程管理**：
-
-```
-GUI 启动器 → Start → 后端 (Go Gin) → 内部管理 → pansou 搜索
-                                                     │
-                                               (自动重启 + 健康检查)
-```
-
-两种迁移方案：
-
-**方案 A：保持两级（推荐，改动最小）**
+### 3.3 迁移后 main.go
 
 ```go
-// video/apps/gui/main.go — 迁移后
+package main
+
+import (
+    "codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher"
+    "codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher/src/lib/config"
+)
+
 func main() {
     cfg := config.LauncherConfig{
         WindowTitle: "NetDiskBox",
         LogDir:      "{exe.dir}/logs",
+        HomePageURL: "http://localhost:8080",
         Programs: []config.ProgramDef{
             {
                 ID:   "backend",
-                Name: "后端服务",
                 Cmd:  "{exe.dir}/netdiskbox-backend",
-                HomepageURL: "http://localhost:8080",
-                HealthCheck: config.HealthCheckDef{
-                    Type: config.HealthCheckPort,
+                Port: 8080,
+                HealthCheck: &config.HealthCheckDef{
+                    Type: config.HealthCheckTCP,
                     Port: 8080,
                 },
-                // 后端内部管理 pansou，xlauncher 不感知
             },
         },
     }
     xlauncher.Run(cfg)
 }
 ```
-
-**方案 B：拍平为一级（更透明）**
-
-```go
-func main() {
-    cfg := config.LauncherConfig{
-        WindowTitle: "NetDiskBox",
-        Programs: []config.ProgramDef{
-            {
-                ID:   "backend",
-                Name: "后端服务",
-                Cmd:  "{exe.dir}/netdiskbox-backend",
-                HomepageURL: "http://localhost:8080",
-            },
-            {
-                ID:   "pansou",
-                Name: "搜索引擎",
-                Cmd:  "{exe.dir}/pansou",
-                Optional: true,
-                DependsOn: []string{"backend"},
-                HealthCheck: config.HealthCheckDef{
-                    Type: config.HealthCheckHTTP,
-                    URL:  "http://localhost:8889/health",
-                },
-                Restart: config.RestartDef{
-                    Mode: config.RestartOnFailure,
-                    MaxRetries: 0,  // 无限重试
-                },
-            },
-        },
-    }
-    xlauncher.Run(cfg)
-}
-```
-
-### 3.4 NetDiskBox 迁移检查清单
-
-| 项目 | 迁移前 | 迁移后 | 备注 |
-|------|--------|--------|------|
-| Job Object | `main_windows.go` | `xlauncher/platform/exec_windows.go` | |
-| `CREATE_NO_WINDOW` | `main_windows.go` | `platform.StartProcess()` | |
-| 进程组 | `main.go` Unix 实现 | `xlauncher/platform/exec_unix.go` | |
-| URL 打开 | `main.go` 手动 | `xlauncher/platform.OpenURL()` | |
-| 目录打开 | `main.go` 手动 | `xlauncher/platform.OpenDir()` | |
-| Fyne 窗口 | `main.go` 自建 | `xlauncher/gui.BuildMainWindow()` | |
-| pansou 管理 | `backend/process/manager.go` | 保留（方案A）或平铺（方案B） | |
 
 ---
 
 ## 四、迁移步骤通用模板
 
-### 4.1 四步迁移法
+### 4.1 步骤
 
 ```
 Step 1: 引入依赖
@@ -280,23 +206,23 @@ Step 1: 引入依赖
 
 Step 2: 替换进程管理
   原: exec.Command / os.StartProcess / 手动监控
-  新: xlauncher/process.ProcessPool
+  新: xlauncher.Run(cfg) 内部使用 process.Pool
 
-Step 3: 替换 GUI
+Step 3: 移除自建 GUI
   原: 手动 Fyne 窗口 + 按钮 + 状态标签
-  新: xlauncher/gui.BuildMainWindow(cfg, pool)
+  新: 由 xlauncher 内置 GUI 替代（自动创建 Fyne 窗口）
 
 Step 4: 替换构建
   原: build.js / 手动打包
-  新: Makefile + xlauncher/tools/embed-packer
+  新: go build ./src/app（单步构建，单二进制输出）
 ```
 
-### 4.2 minigo.mod 依赖
+### 4.2 go.mod 依赖
 
 ```
 require (
-    codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher v0.1.0
-    fyne.io/fyne/v2 v2.5.0        // 如果使用 GUI 模式
+    codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher latest
+    fyne.io/fyne/v2 v2.7.4
 )
 ```
 
@@ -304,12 +230,13 @@ require (
 
 ## 五、不兼容变更记录
 
-| 变更 | 影响 | 迁移方式 |
-|------|------|---------|
-| Fyne 窗口布局从硬编码变为 ProgramCard 动态布局 | GUI 样式可能略变 | 通过 Theme 覆盖样式 |
-| 日志文件命名从自定义变为 `{id}.log` | 日志文件名变更 | 通过 `ProgramDef.LogFile` 自定义 |
-| 环境构建逻辑需保留在项目 main.go 中 | 无 | 保持原有 `buildEnv()` 调用 |
-| 构建脚本从 build.js 变为 Makefile | 构建命令变化 | 适配 CI 配置 |
+| 变更 | 影响 |
+|------|------|
+| Fyne 窗口布局从硬编码变为 xlauncher 自动管理 | 自定义样式需通过 Theme 覆盖 |
+| 日志文件命名从自定义变为 `{id}.log` | 可通过 `ProgramDef.LogFile` 自定义 |
+| 环境构建逻辑需保留在项目 main.go 中 | 无，保持原有 `buildEnv()` 调用 |
+| `GUIBinaryPath` 配置移除 | 不再需要，GUI 内置在进程中 |
+| `src/lib/embed` 包移除 | 嵌入逻辑完全由消费者自己处理 |
 
 ---
 
@@ -317,6 +244,5 @@ require (
 
 如果迁移出现问题，可以：
 
-1. **单程序回滚**：xlauncher 的 ProcessManager 与现有代码结构相似，回退为直接 `exec.Command` 代价小
-2. **GUI 回滚**：xlauncher/gui 是可选层，退回自建 Fyne 窗口不影响进程管理
-3. **渐进迁移**：可以先只迁移 process 层，GUI 层后续再迁
+1. **渐进迁移**：先只迁移进程管理（使用 `process.Pool`），GUI 层后续再迁
+2. **回退**：xlauncher 的 `Run()` 封装了完整流程，回退为直接 `exec.Command` 即可恢复原状

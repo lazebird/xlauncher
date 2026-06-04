@@ -17,11 +17,7 @@ type LauncherConfig struct {
 	// HomePageURL is the URL opened when the user clicks the home button in GUI mode.
 	HomePageURL string `yaml:"homepage_url" json:"homepage_url"`
 
-	// GUIBinaryPath is an optional explicit path to the xlauncher-gui binary.
-	// If set, it is used directly instead of searching next to the executable or PATH.
-	GUIBinaryPath string `yaml:"gui_binary_path,omitempty" json:"gui_binary_path,omitempty"`
-
-	// WindowTitle is the title of the GUI window (GUI mode only).
+	// WindowTitle is the title of the GUI window.
 	WindowTitle string `yaml:"window_title" json:"window_title"`
 }
 

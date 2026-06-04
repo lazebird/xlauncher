@@ -7,18 +7,11 @@ echo "=== xlauncher: 全量编译 ==="
 echo "--- 库 ---"
 go build ./src/lib/...
 
-echo "--- GUI 二进制 ---"
-case "$(uname -s)" in
-  MINGW*|MSYS*|CYGWIN*) GUI_EXT=.exe;  GUI_LDFLAGS="-s -w -H=windowsgui" ;;
-  *)                    GUI_EXT=;       GUI_LDFLAGS="-s -w"               ;;
-esac
-go build -C src/lib/gui -o "$(pwd)/dist/xlauncher-gui${GUI_EXT}" -ldflags="${GUI_LDFLAGS}" .
-
-echo "--- 独立二进制 ---"
+echo "--- 单进程二进制 ---"
 mkdir -p dist
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*) EXT=.exe;  LDFLAGS="-s -w -H=windowsgui" ;;
-  *)                    EXT=;      LDFLAGS="-s -w"                ;;
+  *)                    EXT=;       LDFLAGS="-s -w"              ;;
 esac
 go build -ldflags="${LDFLAGS}" -o "dist/xlauncher${EXT}" ./src/app
 

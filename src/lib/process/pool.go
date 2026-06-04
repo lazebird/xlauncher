@@ -116,3 +116,47 @@ func (p *Pool) ManagerByID(id string) *Manager {
 	defer p.mu.RUnlock()
 	return p.managers[id]
 }
+
+// SnapshotItem is a thread-safe copy of a single manager's state.
+type SnapshotItem struct {
+	ID          string
+	Cmd         string
+	Args        []string
+	Pid         int
+	Port        int
+	StatusText  string // "starting", "running", "stopped"
+	HealthCheck *config.HealthCheckDef
+}
+
+func statusText(s config.ProcessStatus) string {
+	switch s {
+	case config.StatusStarting:
+		return "starting"
+	case config.StatusRunning:
+		return "running"
+	case config.StatusStopped:
+		return "stopped"
+	default:
+		return "unknown"
+	}
+}
+
+// Snapshot returns a copy of the current state of all managers.
+func (p *Pool) Snapshot() []SnapshotItem {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+
+	items := make([]SnapshotItem, 0, len(p.managers))
+	for _, mgr := range p.managers {
+		items = append(items, SnapshotItem{
+			ID:          mgr.ID(),
+			Cmd:         mgr.Cfg().Cmd,
+			Args:        mgr.Cfg().Args,
+			Pid:         mgr.PID(),
+			Port:        mgr.Cfg().Port,
+			StatusText:  statusText(mgr.Status()),
+			HealthCheck: mgr.Cfg().HealthCheck,
+		})
+	}
+	return items
+}

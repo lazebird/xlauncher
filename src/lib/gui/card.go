@@ -1,4 +1,4 @@
-package main
+package gui
 
 import (
 	"image/color"
@@ -31,7 +31,7 @@ func statusStyleFor(s string) statusStyle {
 
 type programCard struct {
 	id      string
-	prog    GuiProgram
+	prog    ProgramStatus
 	widget  fyne.CanvasObject
 	dot     *canvas.Circle
 	label   *widget.Label
@@ -40,7 +40,7 @@ type programCard struct {
 	openBtn *widget.Button
 }
 
-func newProgramCard(prog GuiProgram, onStop func(string), onRestart func(string), onOpen func(string)) *programCard {
+func newProgramCard(prog ProgramStatus, onStop func(string), onRestart func(string), onOpen func(string)) *programCard {
 	title := widget.NewLabelWithStyle(prog.ID, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
 	cmdL := widget.NewLabel(prog.Cmd)
 	cmdL.TextStyle = fyne.TextStyle{Monospace: true}

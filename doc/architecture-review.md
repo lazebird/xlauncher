@@ -7,6 +7,14 @@
 > 项目目标：从 LunaTV `go-launcher/`、NetDiskBox `video/apps/gui/` 等项目中提取公共的 Go 启动器逻辑，封装为独立可复用的库
 >
 > 关联文档：[architecture.md](./architecture.md)
+>
+> ⚠️ **历史文档说明**: 本文档描述的是 2026-06-02 的分析和重构方案。2026-06-04 的单进程架构重构改变了最终走向：
+> - GUI 未被分离为独立二进制（相反，合并进了主进程）
+> - 事件链未被简化（改为 `pool.Snapshot()` 轮询，消除了 4 层回调）
+> - `embed/` 包被移除（不再需要嵌入 gui 二进制）
+> - Fyne 成为根 go.mod 依赖（不再是独立模块）
+>
+> 本文档的核心分析（提取范围错配、推测性设计）仍然有参考价值，但具体方案已与当前代码不符。当前架构见 [architecture.md](./architecture.md)。
 
 ---
 

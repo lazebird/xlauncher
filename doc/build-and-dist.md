@@ -93,60 +93,40 @@ package main
 
 import (
     "embed"
-    "codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher/src/lib"
+    "os"
+    "path/filepath"
+
+    "codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher"
     "codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher/src/lib/config"
-    "codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher/src/lib/embed"
 )
 
-//go:embed programs/node-linux.gz programs/standalone-linux.gz
-var programFS embed.FS
+//go:embed programs/node-linux.gz
+var nodeGZ []byte
 
 func main() {
-    tmp := embed.NewTempManager("xlauncher")
-    defer tmp.Cleanup()
+    tmpDir, _ := os.MkdirTemp("", "myapp-*")
+    defer os.RemoveAll(tmpDir)
 
-    nodePath := extractTo(tmp, "programs/node-linux.gz", "node")
-    standalonePath := extractTo(tmp, "programs/standalone-linux.gz", "standalone")
+    nodePath := filepath.Join(tmpDir, "node")
+    extractGZ(nodeGZ, nodePath) // 消费者自行实现解压
 
     cfg := config.LauncherConfig{
         Programs: []config.ProgramDef{
-            {ID: "node", Cmd: nodePath, Args: []string{"--port", "3099"}},
-            {ID: "web", Cmd: standalonePath, DependsOn: []string{"node"}},
+            {
+                ID:   "node",
+                Cmd:  nodePath,
+                Args: []string{"--port", "3099"},
+                Port: 3099,
+            },
         },
     }
-
     xlauncher.Run(cfg)
 }
-
-func extractTo(tmp *embed.TempManager, embedPath, id string) string {
-    data, _ := programFS.ReadFile(embedPath)
-    path, _ := tmp.Extract(id, data)
-    return path
-}
 ```
 
-### 2.3 运行时解压（`src/lib/embed`）
+### 2.3 运行时解压（消费者自行处理）
 
-xlauncher 库提供 `embed` 辅助包，消费者按需使用：
-
-```
-src/lib/embed/
-├── extract.go    ← ExtractGZ(): gzip → 磁盘文件
-└── tempdir.go    ← TempManager: 临时目录生命周期管理
-```
-
-```go
-// 消费者使用示例
-import xembed "codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher/src/lib/embed"
-
-tmp, _ := xembed.NewTempManager("myapp")
-defer tmp.Cleanup()
-
-path := tmp.Path("node")                    // {tmpdir}/node
-xembed.ExtractGZ(gzipReader, tmp.Path())    // 解压到临时目录
-```
-
-`TempManager` 提供临时目录创建和清理，`ExtractGZ` 负责 gzip 解压。详细的 API 见源码。
+xlauncher 不提供嵌入/解压工具。消费者在自己的 main.go 中使用 `//go:embed` 嵌入二进制数据，然后自行解压到临时目录后，将路径传给 `ProgramDef.Cmd`。
 
 ### 2.5 嵌入体积管理
 
@@ -387,9 +367,11 @@ examples:
 test:
 	$(GO) test ./src/lib/... -v
 
-# Windows 交叉编译（无 CGO，无 Fyne GUI）
+# Windows 交叉编译（需要 CGO + Fyne 的交叉编译工具链）
+# 详见 https://docs.fyne.io/started/cross-compiling
 windows:
-	GOOS=windows GOARCH=amd64 CGO_ENABLED=0 \
+	GOOS=windows GOARCH=amd64 CGO_ENABLED=1 \
+	CC=x86_64-w64-mingw32-gcc \
 	$(GO) build $(GOFLAGS) -o dist/xlauncher.exe ./src/app
 
 # 全部
@@ -452,17 +434,16 @@ jobs:
 
 ### 8.1 Go 版本要求
 
-| xlauncher 版本 | Go 最低版本 | 依赖库版本 |
+| xlauncher 版本 | Go 最低版本 | Fyne 版本 |
 |---------------|------------|-----------|
-| v0.1 - v0.5 | Go 1.21 | Fyne v2.4+ |
-| v1.0+ | Go 1.22 | Fyne v2.5+ |
+| v2（单进程） | Go 1.21 | Fyne v2.7.4 |
+| v0.1 - v1.0（两进程） | Go 1.21 | Fyne v2.4+（独立 gui 模块） |
 
 ### 8.2 兼容性承诺
 
-- **向后兼容**：`LauncherConfig` 字段增加不改删，弃用字段标记 `Deprecated`
-- **YAML 兼容**：旧版配置文件在新版 xlauncher 上始终可用
-- **API 兼容**：公共接口（`Run`, `NewPool`）签名不变
-- **嵌入格式兼容**：`programs/*.gz` 格式稳定后不再更改
+- **API 兼容**：`xlauncher.Run(LauncherConfig)` 签名保持不变
+- **配置兼容**：`LauncherConfig` 字段增加不改删
+- **注意**：`GUIBinaryPath` 字段已在单进程架构中移除（不再需要）
 
 ---
 
@@ -476,7 +457,7 @@ jobs:
 | Node.js 运行时（minimal） | ~40-50MB | ~12-15MB |
 | Python 运行时（embedded） | ~10-15MB | ~3-5MB |
 
-> 注：`src/app` 独立二进制默认不含 Fyne GUI（CGO 依赖复杂），GUI 模式仅在消费者自己的 main.go 中可选引入。
+> 注：xlauncher 始终包含 Fyne GUI（单进程架构），编译需要 CGO 和系统图形库。
 
 **示例：LunaTV 嵌入后总大小**
 ```

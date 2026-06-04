@@ -5,11 +5,10 @@ import (
 	"codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher/src/lib/config"
 )
 
-// Run validates the config and starts all programs with GUI mode.
+// Run validates the config and starts all programs with the GUI.
 func Run(cfg config.LauncherConfig) error {
-	a, err := app.New(cfg)
-	if err != nil {
+	if err := cfg.Validate(); err != nil {
 		return err
 	}
-	return a.Run()
+	return app.New(cfg).Run()
 }

@@ -1,18 +1,15 @@
 # xlauncher 架构设计
 
-> 统一多程序启动器库 — 简化版架构
->
-> 适用版本：重构后
+> 统一多程序启动器库 — 当前版本（单进程架构）
 
 ---
 
 ## 一、设计目标
 
-1. **多程序启动**：同时管理 N 个子进程，启动后监控存活
+1. **多程序启动**：同时管理 N 个子进程，并行启动后监控存活
 2. **平台抽象**：一套 API 覆盖 Windows/Linux/macOS，进程创建/隐藏/存活检测/URL 打开封装
-3. **零外部依赖（核心库）**：核心库仅使用标准库，不依赖 Fyne 或其他第三方包
-4. **GUI 分离**：Fyne GUI 作为独立二进制嵌入，修改 GUI 代码不影响业务逻辑编译速度
-5. **最小必要**：只实现两个源项目（LunaTV、NetDiskBox）实际需要的功能，不做推测性设计
+3. **单进程 GUI**：进程池管理 + Fyne GUI 在同一进程中运行，消除跨进程通信开销和平台兼容问题
+4. **最小必要**：只实现两个源项目（LunaTV、NetDiskBox）实际需要的功能，不做推测性设计
 
 ---
 
@@ -20,50 +17,44 @@
 
 ```
 ┌───────────────────────────────────────────────────────────┐
-│                   app （独立二进制）                        │
+│                   app（独立二进制）                         │
 │  src/app/main.go                                          │
 │  JSON 配置驱动，导入核心库                                   │
-│  保留备用，不参与核心设计                                    │
 └──────────────────────┬────────────────────────────────────┘
                        │ import
 ┌──────────────────────▼────────────────────────────────────┐
-│                src/lib 核心库（零外部依赖）                  │
+│                src/lib 核心库                               │
 │                                                           │
-│  xlauncher.go    Run() 顶层 API                           │
+│  xlauncher.go    Run() 顶层 API                            │
 │                                                           │
-│  process/        多程序启动/停止/状态查询                    │
-│                  并行启动，无状态机，无自动重启               │
-│                                                           │
-│  health.go       TCP/HTTP 健康检查                         │
+│  config/         类型定义（LauncherConfig 等）               │
 │                                                           │
 │  platform/       跨平台 exec + IsProcessAlive + OpenURL    │
 │                                                           │
-│  log/            多路日志（每程序独立文件，无轮转）           │
+│  health.go       TCP/HTTP 健康检查                         │
 │                                                           │
-│  config/         类型定义（LauncherConfig 等）              │
+│  process/        多程序启动/停止/状态查询                    │
+│                  并行启动，无自动重启                         │
+│                  提供 Snapshot() 供 GUI 读取状态             │
 │                                                           │
-│  embed/          解压 + 临时目录工具                        │
-│                                                           │
-│  gui/            //go:embed 嵌入的独立 Fyne 二进制          │
-│                  启动时释放到临时目录 → 子进程运行            │
+│  gui/            Fyne 窗口（程序卡片、状态标签、操作按钮）    │
+│                  通过回调获取状态、执行命令                   │
 └───────────────────────────────────────────────────────────┘
 ```
 
-### 分层原则
+### 包依赖关系
 
-| 层 | 职责 | 外部依赖 |
-|----|------|---------|
-| **config** | 纯类型定义 | **无** |
+| 包 | 职责 | 依赖 |
+|----|------|------|
+| **config** | 纯类型定义 | 标准库 |
 | **platform** | OS 差异封装（exec/存活检测/open） | 标准库 |
 | **health** | TCP/HTTP 端口健康检查 | 标准库 |
 | **process** | 多程序启动/停止/状态 | config, platform, health |
-| **log** | 多路日志写入 | 标准库 |
-| **embed** | gzip 解压、临时目录 | 标准库 |
-| **gui** | 独立 Fyne 二进制（嵌入） | `fyne.io/fyne/v2`（仅此模块） |
+| **gui** | Fyne 窗口渲染、用户交互 | `fyne.io/fyne/v2` |
 
 ---
 
-## 三、进程管理简化
+## 三、进程管理
 
 ### 3.1 状态模型
 
@@ -78,14 +69,14 @@
 └────┬────┘
      │
      ├── 进程退出 ────────→ ┌─────────┐
-     │                      │ 已停止   │ ← 记录退出，不再重启
+     │                      │ 已停止   │
      │                      └─────────┘
      └── Stop() 主动停止 ──→ ┌─────────┐
                             │ 已停止   │
                             └─────────┘
 ```
 
-仅 3 个状态：**启动中** → **运行中** → **已停止**。无 restarting/error 状态机。
+仅 3 个状态：**启动中** → **运行中** → **已停止**。
 
 ### 3.2 多程序并行
 
@@ -96,46 +87,33 @@
 
 ### 3.3 GUI 状态获取
 
-核心库在启动每个程序后，将程序信息写入**临时状态文件**（JSON）：
+GUI 通过回调从进程池获取状态快照，无需文件 IPC：
 
-```json
-{
-  "programs": [
-    {"id": "node-api", "pid": 12345, "port": 4101, "health_type": "http", "health_url": "http://localhost:4101/health"},
-    {"id": "go-api", "pid": 12346, "port": 4102, "health_type": "tcp"}
-  ]
-}
 ```
-
-GUI 子进程：
-1. 启动时接收状态文件路径作为 CLI 参数
-2. 轮询 `platform.IsProcessAlive(pid)` + 可选端口健康检查
-3. 更新界面状态
+app.Run()
+  ├── NewPool()                 → 创建进程池
+  ├── pool.Add()  x N          → 注册程序
+  ├── go pool.StartAll()        → 后台启动所有程序
+  ├── gui.Run(cfg)              → 创建 Fyne 窗口（阻塞）
+  │     ├── Status callback     → pool.Snapshot() 每秒调用
+  │     ├── OnStop callback     → pool.ManagerByID().Stop()
+  │     ├── OnRestart callback  → pool.ManagerByID().Restart()
+  │     └── OnOpen callback     → 打开程序 URL
+  └── pool.StopAll()            → GUI 关闭后清理
+```
 
 ---
 
-## 四、GUI 分离策略
+## 四、GUI 设计概述
 
-借鉴 LunaTV 模式：
+GUI 是进程池的前端界面，在**同一进程**中运行：
 
-```
-编译时：
-  src/lib/gui/main.go      → 独立编译为 Fyne 二进制
-  go build -o gui_embed.bin ./
-  
-运行时：
-  核心库通过 //go:embed 嵌入 gui_embed.bin
-  Run() 时：
-    1. 将所有程序状态写入临时 JSON 文件
-    2. 将 gui_embed.bin 释放到临时目录
-    3. 启动子进程：gui_embed.bin --status-file=/tmp/xxx/status.json
-    4. 等待 GUI 子进程退出
-```
+- 通过 `pool.Snapshot()` 获取所有程序状态（goroutine-safe）
+- 用户操作（停止/重启/打开）直接调用进程池方法
+- Fyne 窗口运行在主 goroutine，状态轮询在后台 goroutine
+- 窗口关闭时，进程池停止所有程序
 
-优势：
-- 修改 GUI 代码只需重编 gui 目录，核心库不变
-- 核心库不导入 Fyne，编译快，零外部依赖
-- 不需要 GUI 的消费者可以不嵌入 GUI 二进制
+GUI 包提供了 `gui.Run(Config)` 作为唯一入口，`Config` 结构体包含状态获取函数和操作回调。详见 [gui-design.md](gui-design.md)。
 
 ---
 
@@ -144,7 +122,7 @@ GUI 子进程：
 ### 5.1 顶层 API
 
 ```go
-// Run 启动所有程序和 GUI 窗口，等待信号退出。
+// Run 启动所有程序和 GUI 窗口，等待窗口关闭后清理。
 func Run(cfg config.LauncherConfig) error
 ```
 
@@ -155,7 +133,6 @@ type LauncherConfig struct {
     Programs      []ProgramDef
     LogDir        string
     HomePageURL   string
-    GUIBinaryPath string  // 可选，xlauncher-gui 路径
     WindowTitle   string
 }
 
@@ -172,87 +149,76 @@ type ProgramDef struct {
 
 type HealthCheckDef struct {
     Type   HealthCheckType  // "none" | "tcp" | "http"
-    URL    string           // HTTP 检查地址
-    Port   int              // TCP 检查端口
+    URL    string
+    Port   int
 }
 
-type HealthCheckType string
-
-// ProcessStatus 程序运行状态
 type ProcessStatus int
-
 const (
-    StatusStarting ProcessStatus = iota
+    StatusStarting ProcessStatus = iota + 1
     StatusRunning
     StatusStopped
 )
 ```
 
-去掉了：`RestartDef`、`Duration`、`StatusChangeEvent`、`DependsOn`、`validate.go`、`duration.go`。
-
 ### 5.3 process — 进程管理
 
 ```go
-// Manager 管理单个程序
-type Manager struct { /* ... */ }
+type Manager struct { /* 单进程生命周期 */ }
 
 func NewManager(def config.ProgramDef, logW io.Writer) *Manager
 func (m *Manager) Start(ctx context.Context) error
 func (m *Manager) Stop() error
+func (m *Manager) Restart(ctx context.Context) error
 func (m *Manager) Status() config.ProcessStatus
+func (m *Manager) Cfg() config.ProgramDef
 func (m *Manager) PID() int
-func (m *Manager) WaitReady(ctx context.Context) error
-func (m *Manager) Wait()  // 等待进程退出
+func (m *Manager) Wait()
 
-// Pool 管理多个程序
-type Pool struct { /* ... */ }
+type Pool struct { /* 多程序聚合 */ }
 
 func NewPool(logger io.Writer) *Pool
 func (p *Pool) Add(cfg config.ProgramDef, logW io.Writer) error
 func (p *Pool) StartAll(ctx context.Context) error
 func (p *Pool) StopAll(ctx context.Context) error
+func (p *Pool) Snapshot() []SnapshotItem  // 供 GUI 使用的状态快照
 func (p *Pool) ManagerByID(id string) *Manager
 func (p *Pool) Managers() map[string]*Manager
 ```
 
-去掉了：`Subscribe()`、`Restart()`、`shouldRestart()`、`runLoop()` 中的重启逻辑。
-
 ### 5.4 platform — 跨平台层
 
 ```go
-// StartProcess 启动程序
 func StartProcess(cmdPath string, args, env []string, workDir string, stdWriter io.Writer) (*ProcessHandle, error)
-
-// IsProcessAlive 检测进程是否存活（跨平台）
 func IsProcessAlive(pid int) bool
-
-// OpenURL 打开 URL
 func OpenURL(url string) error
-
-// OpenDir 打开目录
 func OpenDir(dir string) error
 ```
 
-新增 `IsProcessAlive`，各平台实现：
-- Unix: `syscall.Kill(pid, syscall.Signal(0))` — signal 0 仅检测存活
-- Windows: `OpenProcess` + `GetExitCodeProcess` → 检查 `STILL_ACTIVE(259)`
-
-### 5.5 log — 日志
+### 5.5 gui — 窗口界面
 
 ```go
-// MultiLogger 管理多个日志文件
-type MultiLogger struct { /* ... */ }
+type ProgramStatus struct {
+    ID          string
+    Cmd         string
+    Pid         int
+    Port        int
+    Status      string    // "starting" | "running" | "stopped"
+    HealthCheck *struct{ Type string; Port int; URL string }
+}
 
-func NewMultiLogger(dir string) *MultiLogger
-func (m *MultiLogger) Get(programID, logFile string) (io.Writer, error)
-func (m *MultiLogger) Close() error
+type Config struct {
+    Title     string
+    Homepage  string
+    LogDir    string
+    Status    func() []ProgramStatus  // 状态轮询回调
+    OnStop    func(id string)
+    OnRestart func(id string)
+    OnOpen    func(id string)
+}
+
+func Run(cfg Config) error  // 创建 Fyne 窗口，阻塞运行
 ```
-
-去掉了：`RotatingLogger`、`CleanOldBackups`、`rotateIfNeeded`。每个程序独立文件，但无大小轮转。
-
-### 5.6 embed — 解压工具
-
-保持不变，仅辅助函数。
 
 ---
 
@@ -263,28 +229,23 @@ xlauncher.Run()
     │
     ▼
   app.New()
-    ├── config (纯类型，零依赖)
+    ├── config (纯类型，标准库)
     ├── platform (标准库)
-    ├── process → config + platform + health + log
+    ├── process → config + platform + health
     ├── health (标准库 net/http)
-    └── log (标准库 + os)
-    
-  GUI（独立二进制）
-    ├── fyne.io/fyne/v2
-    ├── 读取状态文件 → platform.IsProcessAlive() + net.DialTimeout
-    └── 不导入核心库
+    └── gui (fyne.io/fyne/v2)
 ```
 
 ### 外部依赖
 
 | 组件 | 依赖 | 说明 |
 |------|------|------|
-| 核心库 + app + examples | **无** | 全部标准库 |
-| gui/ | `fyne.io/fyne/v2` | 独立二进制，不污染核心库 |
+| config, platform, process, health | **标准库** | 无外部依赖 |
+| gui | `fyne.io/fyne/v2 v2.7.4` | Fyne 窗口框架 |
 
 ---
 
-## 七、文件结构（重构后）
+## 七、文件结构
 
 ```
 xlauncher/
@@ -292,43 +253,41 @@ xlauncher/
 │
 ├── src/
 │   ├── lib/                     ← 核心库
-│   │   ├── xlauncher.go         ← Run()
-│   │   ├── config/              ← 类型定义（零外部依赖）
+│   │   ├── xlauncher.go         ← Run() 顶层 API
+│   │   ├── config/              ← 类型定义
 │   │   ├── process/             ← 多程序启动/停止/状态
 │   │   │   ├── manager.go       ← 单进程生命周期
-│   │   │   └── pool.go          ← 多程序聚合
-│   │   ├── log/                 ← 多路日志（无轮转）
-│   │   │   └── multi.go
+│   │   │   ├── pool.go          ← 多程序聚合 + Snapshot()
+│   │   │   └── health.go        ← TCP/HTTP 健康检查
 │   │   ├── platform/            ← 跨平台 exec + IsProcessAlive
 │   │   │   ├── exec.go
 │   │   │   ├── exec_unix.go
 │   │   │   ├── exec_windows.go
 │   │   │   └── open.go
-│   │   ├── health.go            ← TCP/HTTP 健康检查
-│   │   ├── embed/               ← gzip 解压、临时目录
-│   │   └── gui/                 ← 独立 Fyne 二进制
-│   │       └── main.go
+│   │   └── gui/                 ← Fyne 窗口
+│   │       ├── gui.go           ← Run() + Config
+│   │       ├── card.go          ← 程序卡片组件
+│   │       └── theme.go         ← Fyne 主题
 │   │
-│   ├── app/                     ← 独立二进制入口（保留备用）
+│   ├── app/                     ← 独立二进制入口
 │   │   ├── main.go
 │   │   └── internal/jsoncfg/
 │   │       └── json.go
 │   │
-│   ├── examples/                ← 使用示例
-│   │   ├── 01-node-service/     ← 启动 Node.js HTTP 服务
-│   │   │   ├── main.go + node_*.go + build.sh + server/
-│   │   ├── 02-go-service/       ← 启动 Go HTTP 服务
-│   │   │   ├── main.go + build.sh + server/
-│   │   └── 03-multi-app/        ← 同时启动 backend + frontend
-│   │       ├── main.go + build.sh + backend/ + web/
-│   │
-│   ├── scripts/build-examples.sh     ← 逐个调用各示例 build.sh
-│   └── dist/                    ← 构建输出（.gitignore）
+│   └── examples/                ← 使用示例
+│       ├── 01-node-service/
+│       ├── 02-go-service/
+│       └── 03-multi-app/
+│
+├── scripts/
+│   ├── build-all.sh
+│   ├── build-app.sh
+│   └── build-lib.sh
 │
 └── doc/
     ├── architecture.md
-    ├── architecture-review.md
-    └── launcher-comparison.md
+    ├── gui-design.md
+    └── config-spec.md
 ```
 
 ---
@@ -343,3 +302,18 @@ xlauncher/
 | 存活检测 | `OpenProcess` + `GetExitCodeProcess` | `syscall.Kill(pid, 0)` |
 | 打开 URL | `cmd /c start` | `xdg-open` / `open` |
 | 打开目录 | `explorer` | `xdg-open` / `open` |
+
+---
+
+## 九、架构演进
+
+| 版本 | 架构 | 说明 |
+|------|------|------|
+| v1（两进程） | 主进程 + 独立 Fyne 子进程 + 文件 IPC | 编译两个二进制，通过 JSON 文件通信 |
+| **v2（单进程）** | **主进程直接创建 Fyne 窗口 + 回调通信** | **单个二进制，无 IPC 开销，消除窗口焦点问题** |
+
+v2 解决的关键问题：
+- **Windows 窗口焦点**：主进程直接创建窗口，不受前景锁定策略限制
+- **分发简化**：一个二进制 vs 两个二进制
+- **IPC 消除**：文件轮询 → 直接函数调用，无竞态、无残留文件
+- **编译简化**：单模块单命令编译

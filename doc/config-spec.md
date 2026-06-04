@@ -2,7 +2,7 @@
 
 > 核心数据类型定义 + 可选 JSON 配置（仅独立二进制使用）
 
-> ⚠️ 此文档反映简化前的设计。当前 `xlauncher` 已大幅简化：移除了 `GUIMode`、`ConsoleMode`、`ExitOnAllExit`、`WindowWidth/Height`、`ExitTimeout`、`RestartDef`、`DependsOn`、`StartOrder`、`Optional` 等字段。实际类型定义以 [config.go](../src/lib/config/config.go) 为准。`Run()` 始终启动 GUI，不再区分 console/headless 模式。
+> ⚠️ 此文档反映不同迭代阶段的设计。当前 `xlauncher` 已大幅简化：移除了 `GUIMode`、`ConsoleMode`、`ExitOnAllExit`、`WindowWidth/Height`、`ExitTimeout`、`RestartDef`、`DependsOn`、`StartOrder`、`Optional`、`GUIBinaryPath` 等字段。实际类型定义以 [config.go](../src/lib/config/config.go) 为准。`Run()` 始终启动 GUI，使用单进程架构而非独立二进制通信。
 
 ---
 
@@ -80,16 +80,12 @@ type LauncherConfig struct {
     // HomePageURL 是 GUI 主页按钮打开的 URL。
     HomePageURL string `yaml:"homepage_url" json:"homepage_url"`
 
-    // GUIBinaryPath 可选指定 xlauncher-gui 二进制路径。
-    // 为空时自动搜索可执行文件同目录和 PATH。
-    GUIBinaryPath string `yaml:"gui_binary_path,omitempty" json:"gui_binary_path,omitempty"`
-
     // WindowTitle 是 GUI 窗口标题。
     WindowTitle string `yaml:"window_title" json:"window_title"`
 }
 ```
 
-已移除字段：`GUIMode`、`ConsoleMode`、`WindowWidth`、`WindowHeight`、`ExitOnAllExit`、`ExitTimeout`。
+已移除字段：`GUIMode`、`ConsoleMode`、`WindowWidth`、`WindowHeight`、`ExitOnAllExit`、`ExitTimeout`、`GUIBinaryPath`。
 
 > 以下 1.2-1.5 节反映简化前的复杂设计，仅作历史参考。当前实际类型见 [config.go](../src/lib/config/config.go)。
 

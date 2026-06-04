@@ -1,14 +1,14 @@
 # xlauncher GUI 设计
 
-> GUI 窗口布局、交互方式及 IPC 协议设计
+> GUI 窗口布局、交互方式及与进程池的通信机制
 
 ---
 
 ## 一、概述
 
-xlauncher GUI 是一个独立的 Fyne 二进制（`xlauncher-gui`），通过 JSON 状态文件和命令文件与核心库进程通信。显示所有托管程序的运行状态，并提供操作按钮。
+xlauncher GUI 是运行在**同一进程**中的 Fyne 窗口，通过回调函数与进程池（`process.Pool`）直接通信。不再是独立的二进制文件，不再使用文件 IPC。
 
-**当前版本**: v2（独立二进制）
+**当前版本**: v2（单进程回调模式）
 
 ---
 
@@ -16,7 +16,7 @@ xlauncher GUI 是一个独立的 Fyne 二进制（`xlauncher-gui`），通过 JS
 
 ```
 ┌──────────────────────────────────────────────┐
-│  xlauncher - Go Service                      │ ← 窗口标题（来自 status.window_title）
+│  xlauncher - Go Service                      │ ← 窗口标题
 │                                               │
 │  ┌──────────────────────────────────────────┐ │
 │  │  ● go-api          Running               │ │
@@ -36,11 +36,11 @@ xlauncher GUI 是一个独立的 Fyne 二进制（`xlauncher-gui`），通过 JS
 └──────────────────────────────────────────────┘
 ```
 
-### 2.1 窗口结构
+### 窗口结构
 
 | 区域 | 内容 |
 |------|------|
-| 标题栏 | Fyne 原生标题（从 status.window_title 读取） |
+| 标题栏 | Fyne 原生标题（从 `Config.Title` 读取） |
 | 主体 | 纵向滚动列表，每个程序一张卡片 |
 | 底部状态栏 | 显示 "X / Y programs running" |
 | 全局操作栏 | 主页按钮、日志目录按钮、退出按钮 |
@@ -51,7 +51,7 @@ xlauncher GUI 是一个独立的 Fyne 二进制（`xlauncher-gui`），通过 JS
 
 每个托管程序对应一张卡片：
 
-### 3.1 卡片元素
+### 卡片元素
 
 | 元素 | 说明 |
 |------|------|
@@ -59,104 +59,100 @@ xlauncher GUI 是一个独立的 Fyne 二进制（`xlauncher-gui`），通过 JS
 | 程序名称 | 粗体显示（program ID） |
 | 命令行 | 等宽字体 |
 | 状态标签 | Running / Starting / Stopped |
-| **停止按钮** | 发送 stop 命令，非运行态时禁用 |
-| **重启按钮** | 发送 restart 命令，非运行态时禁用 |
-| **打开按钮** | 在浏览器中打开该程序服务地址 |
-| 端口 | 如 4102（若存在） |
+| **停止按钮** | 调用 `OnStop(id)` 回调，非运行态时禁用 |
+| **重启按钮** | 调用 `OnRestart(id)` 回调，非运行态时禁用 |
+| **打开按钮** | 调用 `OnOpen(id)` 回调，在浏览器中打开服务地址 |
 
-### 3.2 卡片交互
+### 卡片交互
 
 | 操作 | 行为 |
 |------|------|
-| 点击 **停止** | 写入命令文件 `{"action": "stop", "program_id": "xxx"}` |
-| 点击 **重启** | 写入命令文件 `{"action": "restart", "program_id": "xxx"}` |
-| 点击 **打开** | 调用 `fyne.App.OpenURL()` 打开该程序的 HTTP 地址 |
-| 状态变化 | GUI 每秒轮询状态文件，自动刷新卡片状态 |
+| 点击 **停止** | 直接调用 `OnStop(programID)` → `pool.ManagerByID(id).Stop()` |
+| 点击 **重启** | 直接调用 `OnRestart(programID)` → `pool.ManagerByID(id).Restart()` |
+| 点击 **打开** | 调用 `OnOpen(id)` 回调，默认打开 `http://localhost:{port}` |
+| 状态刷新 | GUI 每秒调用 `Status()` 回调获取最新快照，自动更新所有卡片 |
 
 ---
 
 ## 四、全局操作按钮
 
-位于窗口底部操作栏：
-
 ### 4.1 主页按钮
-
-**条件**: 仅当 `status.homepage_url` 不为空时显示。
 
 | 属性 | 值 |
 |------|-----|
 | 图标 | `theme.HomeIcon()` |
-| 标签 | "主页" |
-| 行为 | 调用 `fyne.App.OpenURL(parsed homepageURL)` 在默认浏览器中打开 |
-| 禁用条件 | `homepage_url` 为空时按钮禁用或隐藏 |
+| 行为 | 调用 `fyne.App.OpenURL()` 打开 `Config.Homepage` |
+| 禁用条件 | `Homepage` 为空时禁用 |
 
 ### 4.2 日志目录按钮
-
-**条件**: 仅当 `status.log_dir` 不为空时显示。
 
 | 属性 | 值 |
 |------|-----|
 | 图标 | `theme.FolderOpenIcon()` |
-| 标签 | "日志目录" |
-| 行为 | 调用系统文件管理器打开 `log_dir` 路径 |
-| 实现方式 | 使用 `fyne.App.OpenURL()` 打开 `file://` URL，或调用平台命令（`xdg-open`、`open`、`explorer`） |
-| 禁用条件 | `log_dir` 为空时按钮禁用或隐藏 |
+| 行为 | 调用 `fyne.App.OpenURL()` 打开 `file://{LogDir}` |
+| 禁用条件 | `LogDir` 为空时禁用 |
 
 ### 4.3 退出按钮
 
 | 属性 | 值 |
 |------|-----|
 | 图标 | `theme.CancelIcon()` |
-| 标签 | "退出" |
-| 行为 | 关闭 GUI 窗口（核心库检测到 GUI 退出后自动停止所有程序并退出） |
+| 行为 | 关闭窗口 → `app.Run()` 返回 → `pool.StopAll()` |
 
 ---
 
-## 五、IPC 协议
+## 五、通信机制（回调模式）
 
-### 5.1 状态文件（核心库 → GUI）
+GUI 与进程池之间**不存在独立 IPC 协议**，完全通过 Go 函数调用和回调实现：
 
-核心库每秒写入 `/tmp/xlauncher-xxx.json`：
+### 5.1 状态获取（进程池 → GUI）
 
-```json
-{
-  "window_title": "xlauncher - Go Service",
-  "homepage_url": "http://localhost:4102",
-  "log_dir": "/home/user/xlauncher/data",
-  "programs": [
-    {
-      "id": "go-api",
-      "cmd": "/tmp/xlauncher-examples/server",
-      "pid": 12345,
-      "port": 4102,
-      "status": "running",
-      "health_check": {
-        "type": "http",
-        "port": 4102,
-        "url": "http://localhost:4102/health"
-      }
-    }
-  ]
-}
+```
+pool.Snapshot()
+    │
+    ▼
+返回 []SnapshotItem:
+    ID, Cmd, Pid, Port, StatusText, HealthCheck
+    │
+    ▼
+app.Run() 转换为 []gui.ProgramStatus
+    │
+    ▼
+gui.Run() 每秒调用 Status() 回调
+    │
+    ▼
+刷新卡片状态圆点、标签、按钮启用状态
 ```
 
-GUI 每秒轮询此文件，解析后刷新界面。
+状态数据流是**只读快照**模式：GUI 每秒从 pool 拉取一次快照，无推送、无事件流、无共享状态。
 
-### 5.2 命令文件（GUI → 核心库）
+### 5.2 命令执行（GUI → 进程池）
 
-GUI 写入 `/tmp/xlauncher-cmd-xxx/cmd.json`，核心库每 500ms 轮询：
-
-**停止命令**:
-```json
-{"action": "stop", "program_id": "go-api"}
+```
+用户点击按钮
+    │
+    ▼
+OnStop("go-api")
+    │
+    ▼
+app 层调用 pool.ManagerByID("go-api").Stop()
+    │
+    ▼
+Manager 取消 context → 进程收到信号 → 退出
 ```
 
-**重启命令**:
-```json
-{"action": "restart", "program_id": "go-api"}
-```
+命令执行是**同步函数调用**，没有文件写入、没有轮询、没有竞态条件。
 
-核心库处理完命令后删除命令文件。
+### 5.3 通信取消的原因
+
+v1 版本使用文件 IPC（status file + command files），存在以下问题：
+- **竞态条件**：文件写入和读取之间没有原子性保证
+- **残留文件**：异常退出时临时文件不会被清理
+- **轮询延迟**：500ms-1s 的轮询间隔导致操作响应延迟
+- **Windows 前景锁**：两进程架构导致 GUI 窗口无法自动前置
+- **部署复杂**：需要分发两个二进制文件
+
+v2 回调模式彻底解决了这些问题。
 
 ---
 
@@ -181,27 +177,29 @@ GUI 写入 `/tmp/xlauncher-cmd-xxx/cmd.json`，核心库每 500ms 轮询：
 
 ## 七、技术要点
 
-### 7.1 打开日志目录
+### 7.1 线程安全
 
-Fyne 没有内置的"打开文件管理器"API，三种实现方式：
+- Fyne UI 操作应在主 goroutine 中执行（Fyne 内部已处理大部分线程安全）
+- `Status()` 回调在后台 goroutine 调用，返回的数据必须是**只读副本**（`pool.Snapshot()` 已确保）
+- 按钮回调（`OnStop` / `OnRestart`）在 Fyne 事件循环线程中执行
 
-1. **推荐**: `fyne.App.OpenURL()` + `file://` URL — 跨平台，Fyne 内部处理
-2. **备用**: 调用平台命令 — `xdg-open` (Linux), `open` (macOS), `explorer` (Windows)
-3. **备用**: `os/exec` 直接执行平台打开命令
+### 7.2 重启操作
 
-考虑到跨平台一致性，优先尝试方案 1，若失败则 fallback 到方案 2。
+```
+Stop 旧进程 ─→ 等待 done signal ─→ Reset cancel / done ─→ Start 新进程
+```
 
-### 7.2 重启命令的可靠性
-
-- 重启操作：Stop 旧进程 → 清除状态 → 等待核心库重新启动程序
-- 核心库收到 `restart` 命令后，先 stop 对应程序，再重新 start
-- GUI 在重启过程中卡片状态经过 stopped → starting → running
+`Manager.Restart()` 在内部处理了完整的生命周期重置：
+- 取消旧 context → 进程收到停止信号
+- 等待进程退出（`<-m.done`）
+- 重新创建 done channel
+- 调用 `m.Start(ctx)` 启动新进程
 
 ### 7.3 按钮状态一致性
 
-- 按钮启用/禁用需与卡片状态同步
-- 重启按钮仅在 `running` 状态启用
-- 主页/日志目录按钮在每轮轮询中根据 status 文件字段决定启用/禁用
+- 按钮启用/禁用与卡片状态在每次 `refresh()` 中同步
+- 停止/重启按钮仅在 `running` 状态启用（旧 GUI 代码中 Start 按钮功能已在单进程架构中移除）
+- 主页/日志目录按钮在每次 refresh 中根据 `Config` 字段决定启用/禁用
 
 ---
 
@@ -209,5 +207,5 @@ Fyne 没有内置的"打开文件管理器"API，三种实现方式：
 
 | 版本 | 日期 | 变更 |
 |------|------|------|
-| v2 | 2026-06-03 | 新增主页按钮、日志目录按钮、重启按钮设计；明确 IPC 协议 |
-| v1 | - | 初始设计：状态圆点+停止按钮 |
+| v2 | 2026-06-04 | 单进程架构重构：移除文件 IPC，改用回调模式；不再独立编译；移除 cmd 文件和状态文件 |
+| v1 | 2026-06-03 | 初始设计：独立二进制 + 文件 IPC（status file + cmd file） |

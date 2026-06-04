@@ -135,6 +135,10 @@ func (l *RotatingLogger) openFile() error {
 
 ## 13. Windows: xlauncher-gui 窗口启动后不能自动到前台 (Medium)
 
+**状态**: ✅ 已修复 — 通过单进程架构重构（方案 C）彻底解决
+
+**修复方式**: 2026-06-04 将 xlauncher 从两进程分离架构重构为单进程架构。GUI（Fyne 窗口）由主进程直接创建，自然继承 Windows 前台特权，不再受前景锁定策略限制。详见下方"解决方案"中的方案 C。
+
 **症状**: xlauncher-gui.exe 启动后窗口显示在任务栏，但窗口本身在桌面背景层（被其他窗口遮挡），需要用户手动点击任务栏或 Alt+Tab 切换。
 
 ### 问题分析
@@ -303,11 +307,13 @@ go build -ldflags="-s -w -H=windowsgui" -o xlauncher.exe ./src/app
 
 修改 GLFW 源码使 `ShowWindow(hwnd, SW_SHOW)` 而非 `SW_SHOWNA`。但这仍然受 Windows 前景锁约束，且需要维护 GLFW fork，不推荐。
 
-### 推荐
+### 推荐（历史存档）
 
-**短期**：采用方案 A（`AllowSetForegroundWindow`），改动量最小，能解决多数场景。
+**2026-06-04 已实施方案 C**：单进程架构重构已完成，窗口焦点问题已彻底解决。
 
-**长期**：考虑方案 C（单进程架构），消除进程间通信的复杂性和此类平台兼容问题。如果架构不允许，方案 A 配合 GUI 进程的 `SetForegroundWindow` 重试逻辑可作为次优方案。
+实施前的推荐方案（供其他项目参考）：
+- **短期**：方案 A（`AllowSetForegroundWindow`），改动量最小，能解决多数场景。
+- **长期**：方案 C（单进程架构），消除进程间通信的复杂性和此类平台兼容问题。
 
 ### 参考资料
 
