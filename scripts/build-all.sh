@@ -10,14 +10,10 @@ go build ./src/lib/...
 echo "--- 单进程二进制 ---"
 mkdir -p dist
 case "$(uname -s)" in
-  MINGW*|MSYS*|CYGWIN*) EXT=.exe;  LDFLAGS="-s -w -H=windowsgui"; TAGS="windowsgui" ;;
-  *)                    EXT=;       LDFLAGS="-s -w";               TAGS=""          ;;
+  MINGW*|MSYS*|CYGWIN*) EXT=.exe;  LDFLAGS="-s -w -H=windowsgui" ;;
+  *)                    EXT=;       LDFLAGS="-s -w"              ;;
 esac
-if [ -n "$TAGS" ]; then
-  go build -tags="$TAGS" -ldflags="${LDFLAGS}" -o "dist/xlauncher${EXT}" ./src/app
-else
-  go build -ldflags="${LDFLAGS}" -o "dist/xlauncher${EXT}" ./src/app
-fi
+go build -ldflags="${LDFLAGS}" -o "dist/xlauncher${EXT}" ./src/app
 
 echo "--- 示例 ---"
 bash src/examples/01-node-service/build.sh

@@ -6,6 +6,7 @@ data/
 src/examples/*/server/server
 src/examples/*/backend/backend
 src/examples/*/web/web
+app.exe
 
 # Node.js 预编译二进制缓存
 .cache/
