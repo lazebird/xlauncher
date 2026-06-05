@@ -70,6 +70,7 @@ func (m *Manager) Start(ctx context.Context) error {
 		m.tryEmitLog("start failed: %v", err)
 		m.mu.Lock()
 		m.status = config.StatusStopped
+		close(m.done)
 		m.mu.Unlock()
 		return fmt.Errorf("start %s: %w", m.cfg.ID, err)
 	}
@@ -82,6 +83,9 @@ func (m *Manager) Start(ctx context.Context) error {
 	if ctx.Err() != nil {
 		handle.Cmd.Process.Kill()
 		handle.Cmd.Wait()
+		m.mu.Lock()
+		close(m.done)
+		m.mu.Unlock()
 		return ctx.Err()
 	}
 
@@ -92,6 +96,7 @@ func (m *Manager) Start(ctx context.Context) error {
 		m.mu.Lock()
 		m.proc = nil
 		m.status = config.StatusStopped
+		close(m.done)
 		m.mu.Unlock()
 		m.tryEmitLog("health check failed: %v", err)
 		return fmt.Errorf("health check %s: %w", m.cfg.ID, err)
@@ -118,8 +123,14 @@ func (m *Manager) waitExit(ctx context.Context, handle *platform.ProcessHandle) 
 	select {
 	case <-ctx.Done():
 		m.tryEmitLog("stopped by signal")
-		handle.Cmd.Process.Kill()
-		<-exitCh
+		if err := handle.Cmd.Process.Kill(); err != nil {
+			m.tryEmitLog("kill failed: %v", err)
+		}
+		select {
+		case <-exitCh:
+		case <-time.After(5 * time.Second):
+			m.tryEmitLog("timeout waiting for process exit after kill")
+		}
 	case <-exitCh:
 		m.tryEmitLog("process exited")
 	}

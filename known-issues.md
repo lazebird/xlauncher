@@ -321,3 +321,153 @@ go build -ldflags="-s -w -H=windowsgui" -o xlauncher.exe ./src/app
 - [AllowSetForegroundWindow function](https://docs.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-allowsetforegroundwindow)
 - GLFW v3.3: `src/win32_window.c` → `_glfwPlatformShowWindow` (SW_SHOWNA), `_glfwPlatformFocusWindow` (SetForegroundWindow)
 - Fyne v2.7.4: `internal/driver/glfw/window.go` → `Show()`, `window_desktop.go` → `create()`
+
+---
+
+## 14. Manager.Start(): waitExit 前错误路径泄漏 m.done channel (Critical)
+
+**症状**: LunaTV 的 xlauncher 中点击 Restart 按钮后无响应，GUI 完全冻结。
+
+**根因**: `Manager.Restart()` 调用 `Stop()` 后创建新的 `m.done` channel，然后调用 `Start()`。但 `Start()` 在启动 `waitExit` goroutine **之前**有 3 个错误返回路径，这些路径均未关闭 `m.done`：
+
+| 路径 | 触发条件 | 影响 |
+|------|----------|------|
+| ① `StartProcess` 失败 | Node.js 二进制不存在、权限不足等 | `m.done` 永不关闭 |
+| ② `ctx.Err()` 检查 | StartProcess 期间 ctx 被取消 | `m.done` 永不关闭 |
+| ③ **健康检查失败** | Node.js 启动超时、端口未就绪 | `m.done` 永不关闭 |
+
+当 `m.done` 泄漏后，后续任何 `Stop()` 调用（包括再次点击 Restart 触发的 `Restart() → Stop()`）在 `<-m.done` 处**永久阻塞**。由于 Fyne 按钮回调在主 goroutine 执行，阻塞导致 GUI 完全冻结，表现为"点击后未响应"。
+
+**最常触发的场景**: Restart 后 Node.js 重启较慢，TCP 健康检查探活超时（初始 500ms + 10 次 × 2.5s ≈ 25.5s），进程被杀死，channel 泄漏。
+
+**修复方案**: 在三个错误路径中分别 `close(m.done)`，确保 channel 在 `waitExit` 未启动时也被关闭，后续 Stop() 不会阻塞。
+
+```go
+// 修复前 — 三个路径均缺少 close(m.done)
+// 修复后
+// 路径①
+close(m.done)
+// 路径②
+m.mu.Lock()
+close(m.done)
+m.mu.Unlock()
+// 路径③
+close(m.done)
+```
+
+**影响文件**: `src/lib/process/manager.go` — `Manager.Start()`
+
+---
+
+## 15. Windows: waitExit 中 Process.Kill() 错误被忽略，exitCh 永久阻塞 (Critical)
+
+**症状**: 在 Windows 上点击 Restart 后进程被杀但 GUI 永久卡死（"Not Responding"），Linux 正常工作。
+
+**根因**: `waitExit` 中 `Process.Kill()` 返回值被忽略。在 Windows 上 `TerminateProcess` 可能因进程正在退出、权限不足等原因失败（返回 `ERROR_ACCESS_DENIED`）。错误被忽略后进程未被杀死，`Process.Wait()` 永不返回，`<-exitCh` 永久阻塞，`m.done` 不关闭，后续 `Stop()` 挂起。
+
+```go
+// ❌ 旧代码
+case <-ctx.Done():
+    m.tryEmitLog("stopped by signal")
+    handle.Cmd.Process.Kill()  // 错误被忽略！
+    <-exitCh                   // Kill 失败后永久阻塞
+```
+
+**修复**:
+1. **记录 Kill() 错误**：失败时写入日志，便于调试
+2. **exitCh 超时保护**：添加 `select` 超时（5s），确保即使 Kill 失败 waitExit 也能完成，m.done 被关闭
+
+```go
+// ✅ 修复后
+case <-ctx.Done():
+    m.tryEmitLog("stopped by signal")
+    if err := handle.Cmd.Process.Kill(); err != nil {
+        m.tryEmitLog("kill failed: %v", err)
+    }
+    select {
+    case <-exitCh:
+    case <-time.After(5 * time.Second):
+        m.tryEmitLog("timeout waiting for process exit after kill")
+    }
+```
+
+**影响文件**: `src/lib/process/manager.go` — `Manager.waitExit()`
+
+---
+
+## 16. Windows: OnRestart 回调同步阻塞 Fyne 主线程 (Critical)
+
+**症状**: 在 Windows 上点击 Restart 按钮后 GUI 窗口立即显示"Not Responding"，数秒后恢复或永久卡死。Linux 上从未出现。
+
+**根因**: `OnRestart` 回调在 Fyne 主 goroutine（消息泵）中同步执行 `Manager.Restart()`。Restart 流程：
+1. `Stop()` → 取消 ctx → 通过 syscall.Kill 发 SIGTERM → 等待 m.done（失败可能阻塞）
+2. `Start()` → 创建新进程 → 健康检查探活（最长 ~25.5s）
+
+整个 Restart 过程中 Fyne 主 goroutine 被阻塞，Win32 消息泵无法处理窗口消息。Windows 窗口管理器检测到消息泵未响应后，在标题栏添加"Not Responding"。如果 Restart 最终完成则恢复；如果被 issue #15（exitCh 阻塞）级联卡死则永久无响应。
+
+```go
+// ❌ 旧代码 — 在 Fyne 主 goroutine 中同步执行
+OnRestart: func(id string) {
+    mgr := a.pool.ManagerByID(id)
+    mgr.Restart(context.Background())  // 阻塞长达 25s
+},
+```
+
+**修复**: 将 Restart 执行移到后台 goroutine，Fyne 主 goroutine 立即返回，消息泵继续处理窗口事件：
+
+```go
+// ✅ 修复后
+OnRestart: func(id string) {
+    go func() {
+        mgr := a.pool.ManagerByID(id)
+        if mgr != nil {
+            if err := mgr.Restart(context.Background()); err != nil {
+                fmt.Fprintf(a.logw, "restart %q: %v\n", id, err)
+            }
+        }
+    }()
+},
+```
+
+**影响文件**: `src/lib/app/app.go` — `App.Run()` 中的 `GUI.Cfg.OnRestart`
+
+**关联问题**: 
+- Issue #14：m.done channel 泄漏会导致 Restart 永久卡死（已修复）
+- Issue #15：waitExit Kill() 失败导致 exitCh 阻塞（已修复）
+
+---
+
+## 17. Windows: pollLoop 从非主 goroutine 直接更新 Fyne UI (Medium)
+
+**症状**: 在 Windows 上偶发 GUI 绘制异常、程序崩溃，Linux 上从未出现。
+
+**根因**: `GUI.refresh()` 由 `pollLoop` goroutine 每隔 1 秒调用一次。`refresh()` 中直接操作 Fyne widget（`Enable()`, `Disable()`, `SetText()`, `Refresh()`, `Add()` 等），这些方法应仅在主 goroutine（Fyne 事件循环线程）上调用。Windows 上 GLFW/Win32 对线程亲和性检查比 Linux/X11 更严格，非主线程直接调用 Win32 API 可能导致未定义行为。
+
+```go
+// ❌ 旧代码 — pollLoop goroutine 直接更新 UI
+func (g *GUI) refresh(cardList *fyne.Container) {
+    g.homeBtn.Enable()      // Win32 API 调用，需在主线程
+    g.statusL.SetText(...)  // 同上
+    cardList.Add(...)       // 同上
+    g.window.Content().Refresh()
+}
+```
+
+**修复**: 将 UI 更新操作通过 `fyne.Do()` 路由到 Fyne 主 goroutine 执行。只将从 `g.cfg` 读取的数据操作留在外部（这些是纯 Go 内存操作，不涉及 Fyne widget）：
+
+```go
+// ✅ 修复后
+func (g *GUI) refresh(cardList *fyne.Container) {
+    progs := g.cfg.Status()
+    // ... 无 UI 调用的数据读取 ...
+    fyne.Do(func() {
+        // 所有 Fyne widget 操作在 main goroutine 中执行
+        g.homeBtn.Enable()
+        g.statusL.SetText(...)
+        cardList.Add(...)
+        g.window.Content().Refresh()
+    })
+}
+```
+
+**影响文件**: `src/lib/gui/gui.go` — `GUI.refresh()`

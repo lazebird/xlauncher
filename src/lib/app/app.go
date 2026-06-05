@@ -89,12 +89,14 @@ func (a *App) Run() error {
 			}
 		},
 		OnRestart: func(id string) {
-			mgr := a.pool.ManagerByID(id)
-			if mgr != nil {
-				if err := mgr.Restart(context.Background()); err != nil {
-					fmt.Fprintf(a.logw, "restart %q: %v\n", id, err)
+			go func() {
+				mgr := a.pool.ManagerByID(id)
+				if mgr != nil {
+					if err := mgr.Restart(context.Background()); err != nil {
+						fmt.Fprintf(a.logw, "restart %q: %v\n", id, err)
+					}
 				}
-			}
+			}()
 		},
 		OnOpen: func(id string) {
 			mgr := a.pool.ManagerByID(id)

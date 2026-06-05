@@ -131,49 +131,58 @@ func (g *GUI) pollLoop(cardList *fyne.Container) {
 }
 
 // refresh reads the current status snapshot and updates the UI.
+// Must be called from the pollLoop goroutine; UI updates are routed to the
+// main goroutine via fyne.Do so they are safe on all platforms (especially
+// Windows, where GLFW/Win32 is strict about thread affinity).
 func (g *GUI) refresh(cardList *fyne.Container) {
 	progs := g.cfg.Status()
 
 	g.latest.homepage = g.cfg.Homepage
 	g.latest.logDir = g.cfg.LogDir
-	if g.cfg.Homepage != "" {
-		g.homeBtn.Enable()
-	} else {
-		g.homeBtn.Disable()
-	}
-	if g.cfg.LogDir != "" {
-		g.logBtn.Enable()
-	} else {
-		g.logBtn.Disable()
-	}
 
-	changed := false
-	for _, prog := range progs {
-		if _, ok := g.cards[prog.ID]; !ok {
-			c := newProgramCard(prog, g.cfg.OnStop, g.cfg.OnRestart, g.onOpenProgram)
-			g.cards[prog.ID] = c
-			cardList.Add(c.widget)
-			changed = true
+	homepage := g.cfg.Homepage
+	logDir := g.cfg.LogDir
+
+	fyne.Do(func() {
+		if homepage != "" {
+			g.homeBtn.Enable()
+		} else {
+			g.homeBtn.Disable()
 		}
-		c := g.cards[prog.ID]
-		c.updateStatus(prog.Status)
-	}
+		if logDir != "" {
+			g.logBtn.Enable()
+		} else {
+			g.logBtn.Disable()
+		}
 
-	if len(progs) > 0 {
-		running := 0
-		for _, p := range progs {
-			if p.Status == "running" {
-				running++
+		changed := false
+		for _, prog := range progs {
+			if _, ok := g.cards[prog.ID]; !ok {
+				c := newProgramCard(prog, g.cfg.OnStop, g.cfg.OnRestart, g.onOpenProgram)
+				g.cards[prog.ID] = c
+				cardList.Add(c.widget)
+				changed = true
 			}
+			c := g.cards[prog.ID]
+			c.updateStatus(prog.Status)
 		}
-		g.statusL.SetText(fmt.Sprintf("%d / %d programs running", running, len(progs)))
-	} else {
-		g.statusL.SetText("no programs configured")
-	}
 
-	if changed {
-		g.window.Content().Refresh()
-	}
+		if len(progs) > 0 {
+			running := 0
+			for _, p := range progs {
+				if p.Status == "running" {
+					running++
+				}
+			}
+			g.statusL.SetText(fmt.Sprintf("%d / %d programs running", running, len(progs)))
+		} else {
+			g.statusL.SetText("no programs configured")
+		}
+
+		if changed {
+			g.window.Content().Refresh()
+		}
+	})
 }
 
 func (g *GUI) onOpenProgram(id string) {
