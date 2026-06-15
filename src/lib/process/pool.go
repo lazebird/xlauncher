@@ -12,15 +12,14 @@ import (
 // Pool manages multiple programs.
 type Pool struct {
 	mu       sync.RWMutex
-	managers map[string]*Manager
+	managers []*Manager
 	logger   io.Writer
 }
 
 // NewPool creates a Pool.
 func NewPool(logger io.Writer) *Pool {
 	return &Pool{
-		managers: make(map[string]*Manager),
-		logger:   logger,
+		logger: logger,
 	}
 }
 
@@ -30,23 +29,23 @@ func (p *Pool) Add(cfg config.ProgramDef, logger io.Writer) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	if _, exists := p.managers[cfg.ID]; exists {
-		return fmt.Errorf("program %q already registered", cfg.ID)
+	for _, mgr := range p.managers {
+		if mgr.ID() == cfg.ID {
+			return fmt.Errorf("program %q already registered", cfg.ID)
+		}
 	}
 
 	mgr := NewManager(cfg, logger)
-	p.managers[cfg.ID] = mgr
+	p.managers = append(p.managers, mgr)
 	return nil
 }
 
-// Managers returns a copy of the managers map.
-func (p *Pool) Managers() map[string]*Manager {
+// Managers returns a copy of the managers slice.
+func (p *Pool) Managers() []*Manager {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
-	m := make(map[string]*Manager, len(p.managers))
-	for k, v := range p.managers {
-		m[k] = v
-	}
+	m := make([]*Manager, len(p.managers))
+	copy(m, p.managers)
 	return m
 }
 
@@ -114,7 +113,12 @@ func (p *Pool) StopAll(ctx context.Context) error {
 func (p *Pool) ManagerByID(id string) *Manager {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
-	return p.managers[id]
+	for _, mgr := range p.managers {
+		if mgr.ID() == id {
+			return mgr
+		}
+	}
+	return nil
 }
 
 // SnapshotItem is a thread-safe copy of a single manager's state.
