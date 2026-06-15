@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"runtime"
 
-	"codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher/src/lib/config"
 	"codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher/src/lib"
+	"codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher/src/lib/config"
 )
 
 //go:embed server/server
@@ -45,11 +45,7 @@ func main() {
 			{
 				ID:  "go-api",
 				Cmd: serverPath,
-				Port:    4102,
-				HealthCheck: &config.HealthCheckDef{
-					Type: config.HealthCheckHTTP,
-					URL:  "http://localhost:4102/health",
-				},
+				URL: "http://localhost:4102",
 			},
 		},
 		WindowTitle: "xlauncher - Go Service",

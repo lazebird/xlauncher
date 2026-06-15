@@ -80,7 +80,7 @@ func newProgramCard(prog ProgramStatus, onStop func(string), onRestart func(stri
 			onOpen(prog.ID)
 		}
 	})
-	if prog.Port == 0 {
+	if prog.URL == "" {
 		openBtn.Disable()
 	}
 

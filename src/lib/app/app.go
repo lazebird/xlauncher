@@ -62,19 +62,8 @@ func (a *App) Run() error {
 					ID:     item.ID,
 					Cmd:    item.Cmd,
 					Pid:    item.Pid,
-					Port:   item.Port,
+					URL:    item.URL,
 					Status: item.StatusText,
-				}
-				if item.HealthCheck != nil {
-					p.HealthCheck = &struct {
-						Type string
-						Port int
-						URL  string
-					}{
-						Type: string(item.HealthCheck.Type),
-						Port: item.HealthCheck.Port,
-						URL:  item.HealthCheck.URL,
-					}
 				}
 				progs[i] = p
 			}
@@ -103,9 +92,7 @@ func (a *App) Run() error {
 			if mgr == nil {
 				return
 			}
-			port := mgr.Cfg().Port
-			if port > 0 {
-				url := fmt.Sprintf("http://localhost:%d", port)
+			if url := mgr.Cfg().URL; url != "" {
 				fmt.Fprintf(a.logw, "open %s\n", url)
 			}
 		},

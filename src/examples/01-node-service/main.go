@@ -73,11 +73,7 @@ func main() {
 				Args: []string{
 					jsPath,
 				},
-				Port: 4101,
-				HealthCheck: &config.HealthCheckDef{
-					Type: config.HealthCheckHTTP,
-					URL:  "http://localhost:4101/health",
-				},
+				URL: "http://localhost:4101",
 			},
 		},
 		WindowTitle: "xlauncher - Node Service",

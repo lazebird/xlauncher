@@ -3,7 +3,10 @@
 // that all other packages import.
 package config
 
-import "fmt"
+import (
+	"fmt"
+	"time"
+)
 
 // LauncherConfig is the top-level configuration for the launcher.
 type LauncherConfig struct {
@@ -42,32 +45,31 @@ type ProgramDef struct {
 	// Empty means inherit from parent.
 	WorkDir string `yaml:"work_dir,omitempty" json:"work_dir,omitempty"`
 
-	// HealthCheck defines how to verify the program is healthy.
+	// HealthCheck overrides health check parameters (period/retry).
+	// If nil, health check auto-enables when URL is set using package defaults.
 	HealthCheck *HealthCheckDef `yaml:"health_check,omitempty" json:"health_check,omitempty"`
 
 	// LogFile is the filename for this program's log (within LogDir).
 	// Defaults to "{id}.log" if empty.
 	LogFile string `yaml:"log_file,omitempty" json:"log_file,omitempty"`
 
-	// Port is the primary port the program listens on (for health checks).
-	Port int `yaml:"port,omitempty" json:"port,omitempty"`
+	// URL is the program's access URL.
+	// Used by the GUI Open button and as the health check probe target.
+	// The host and port are extracted from this URL for TCP probing.
+	URL string `yaml:"url,omitempty" json:"url,omitempty"`
 }
 
-// HealthCheckDef defines health check parameters.
+// HealthCheckDef overrides health check parameters.
 type HealthCheckDef struct {
-	Type HealthCheckType `yaml:"type" json:"type"`
-	URL  string          `yaml:"url,omitempty" json:"url,omitempty"`
-	Port int             `yaml:"port,omitempty" json:"port,omitempty"`
+	// Period overrides the interval between health check retries.
+	// If 0, the package-level healthPeriod (500ms) is used.
+	Period time.Duration `yaml:"period,omitempty" json:"period,omitempty"`
+
+	// Retry overrides the default health check retry count.
+	// If > 0, this value is used instead of the package-level healthRetry constant.
+	// This allows per-program tuning (e.g., extending timeout for cold-start scenarios).
+	Retry int `yaml:"retry,omitempty" json:"retry,omitempty"`
 }
-
-// HealthCheckType enumerates health check strategies.
-type HealthCheckType string
-
-const (
-	HealthCheckNone HealthCheckType = "none"
-	HealthCheckTCP  HealthCheckType = "tcp"
-	HealthCheckHTTP HealthCheckType = "http"
-)
 
 // ProcessStatus represents the runtime status of a managed program.
 type ProcessStatus int
@@ -95,30 +97,13 @@ func (c *LauncherConfig) Validate() error {
 		if p.Cmd == "" {
 			return errMissingCmd(p.ID)
 		}
-		if p.HealthCheck != nil {
-			switch p.HealthCheck.Type {
-			case HealthCheckTCP, HealthCheckHTTP, HealthCheckNone:
-			default:
-				return errInvalidHealthCheckType(p.ID, p.HealthCheck.Type)
-			}
-			if p.HealthCheck.Type == HealthCheckHTTP && p.HealthCheck.URL == "" {
-				return errHealthCheckURL(p.ID)
-			}
-			if p.HealthCheck.Type == HealthCheckTCP && p.HealthCheck.Port == 0 && p.Port == 0 {
-				return errHealthCheckPort(p.ID)
-			}
-		}
+		// HealthCheck overrides are optional; no further validation needed.
 	}
 	return nil
 }
 
 // Error helpers kept minimal — used only by Validate().
-func errAtLeastOneProgram() error       { return fmt.Errorf("at least one program is required") }
-func errMissingID(i int) error           { return fmt.Errorf("program[%d].id is required", i) }
-func errDuplicateID(id string) error     { return fmt.Errorf("duplicate program id: %s", id) }
-func errMissingCmd(id string) error      { return fmt.Errorf("program %q: cmd is required", id) }
-func errInvalidHealthCheckType(id string, t HealthCheckType) error {
-	return fmt.Errorf("program %q: invalid health check type %q", id, t)
-}
-func errHealthCheckURL(id string) error  { return fmt.Errorf("program %q: http health check requires url", id) }
-func errHealthCheckPort(id string) error { return fmt.Errorf("program %q: tcp health check requires port", id) }
+func errAtLeastOneProgram() error    { return fmt.Errorf("at least one program is required") }
+func errMissingID(i int) error       { return fmt.Errorf("program[%d].id is required", i) }
+func errDuplicateID(id string) error { return fmt.Errorf("duplicate program id: %s", id) }
+func errMissingCmd(id string) error  { return fmt.Errorf("program %q: cmd is required", id) }

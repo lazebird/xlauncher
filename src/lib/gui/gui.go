@@ -17,16 +17,11 @@ import (
 
 // ProgramStatus mirrors the status of a single managed program for the GUI.
 type ProgramStatus struct {
-	ID          string
-	Cmd         string
-	Pid         int
-	Port        int
-	Status      string // "starting" | "running" | "stopped"
-	HealthCheck *struct {
-		Type string
-		Port int
-		URL  string
-	}
+	ID     string
+	Cmd    string
+	Pid    int
+	URL    string
+	Status string // "starting" | "running" | "stopped"
 }
 
 // Config configures the GUI window.
@@ -50,10 +45,10 @@ type Config struct {
 type GUI struct {
 	cfg Config
 
-	cards map[string]*programCard
+	cards  map[string]*programCard
 	latest struct {
 		homepage string
-		logDir  string
+		logDir   string
 	}
 
 	fyneApp fyne.App
@@ -190,11 +185,10 @@ func (g *GUI) onOpenProgram(id string) {
 	if g.cfg.OnOpen != nil {
 		g.cfg.OnOpen(id)
 	}
-	// 通过端口打开程序 Web 界面
+	// 通过 URL 打开程序 Web 界面
 	for _, c := range g.cards {
-		if c.id == id && c.prog.Port > 0 {
-			u := fmt.Sprintf("http://localhost:%d", c.prog.Port)
-			if parsed, err := url.Parse(u); err == nil {
+		if c.id == id && c.prog.URL != "" {
+			if parsed, err := url.Parse(c.prog.URL); err == nil {
 				g.fyneApp.OpenURL(parsed)
 			}
 			return

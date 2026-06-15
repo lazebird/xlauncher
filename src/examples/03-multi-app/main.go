@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"runtime"
 
-	"codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher/src/lib/config"
 	"codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher/src/lib"
+	"codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher/src/lib/config"
 )
 
 //go:embed backend/backend web/web
@@ -49,20 +49,12 @@ func main() {
 			{
 				ID:  "backend",
 				Cmd: backendPath,
-				Port: 4103,
-				HealthCheck: &config.HealthCheckDef{
-					Type: config.HealthCheckHTTP,
-					URL:  "http://localhost:4103/health",
-				},
+				URL: "http://localhost:4103",
 			},
 			{
 				ID:  "frontend",
 				Cmd: frontendPath,
-				Port:      4104,
-				HealthCheck: &config.HealthCheckDef{
-					Type: config.HealthCheckHTTP,
-					URL:  "http://localhost:4104/",
-				},
+				URL: "http://localhost:4104",
 			},
 		},
 		HomePageURL: "http://localhost:4104",

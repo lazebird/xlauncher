@@ -123,7 +123,7 @@ type SnapshotItem struct {
 	Cmd         string
 	Args        []string
 	Pid         int
-	Port        int
+	URL         string
 	StatusText  string // "starting", "running", "stopped"
 	HealthCheck *config.HealthCheckDef
 }
@@ -153,7 +153,7 @@ func (p *Pool) Snapshot() []SnapshotItem {
 			Cmd:         mgr.Cfg().Cmd,
 			Args:        mgr.Cfg().Args,
 			Pid:         mgr.PID(),
-			Port:        mgr.Cfg().Port,
+			URL:         mgr.Cfg().URL,
 			StatusText:  statusText(mgr.Status()),
 			HealthCheck: mgr.Cfg().HealthCheck,
 		})
