@@ -471,3 +471,29 @@ func (g *GUI) refresh(cardList *fyne.Container) {
 ```
 
 **影响文件**: `src/lib/gui/gui.go` — `GUI.refresh()`
+
+---
+
+## 18. embed.FS 递归遍历：filepath.Join 在 Windows 上产生反斜杠路径导致 ReadDir 失败 (Critical)
+
+**症状**: 嵌入的目录资源在 Windows 上提取失败，报 `open dist\assets: file does not exist`，程序启动即崩溃。Linux/macOS 正常。
+
+**根因**: `embed.FS.ReadDir()` 要求路径始终使用正斜杠（`/`），不感知操作系统原生分隔符。但 `filepath.Join()` 在 Windows 上返回反斜杠路径（`dist\assets`），导致 `embed.FS.ReadDir("dist\\assets")` 查找失败。
+
+```go
+// ❌ 旧代码 — Windows 上 src 变成 "dist\assets"
+src := filepath.Join(base, e.Name())
+sub, err := fs.ReadDir(src)  // Windows: ReadDir("dist\assets") → 找不到
+```
+
+```go
+// ✅ 修复后 — path.Join 始终使用正斜杠
+src := path.Join(base, e.Name()) // embed.FS 始终使用正斜杠
+sub, err := fs.ReadDir(src)      // 所有平台: ReadDir("dist/assets") → 正常
+```
+
+**规则**:
+- `embed.FS` 的路径操作（`ReadDir`、`ReadFile`、`Open`）必须用 `path.Join`（正斜杠）
+- OS 文件操作（`os.MkdirAll`、`os.WriteFile`）继续用 `filepath.Join`（OS 原生分隔符）
+
+**影响文件**: 任何递归遍历 `embed.FS` 的代码（如 `xgame-desktop/main.go` 的 `extractFromFS`）
