@@ -15,6 +15,22 @@ pub mod run_state {
     pub const FAILED: &str = "failed";
 }
 
+/// 启动器与编排器的命令协议值（集中定义避免魔法字符串散落）。
+pub mod protocol {
+    pub mod action {
+        pub const START: &str = "start";
+        pub const STOP: &str = "stop";
+        pub const RESTART: &str = "restart";
+        pub const QUIT: &str = "quit";
+    }
+
+    pub mod target {
+        pub const RUST: &str = "rust";
+        pub const WEB: &str = "web";
+        pub const ALL: &str = "all";
+    }
+}
+
 /// 启停按钮作用的服务。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Service {
