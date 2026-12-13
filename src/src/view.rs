@@ -264,9 +264,11 @@ pub fn run(config: &LauncherConfig) -> String {
         .center_screen()
         .with_label(&config.title);
     wind.set_color(ROW_BG);
-    // FLTK copies the icon pixels, so the temporary image can be dropped safely.
-    if let Ok(icon) = PngImage::from_data(include_bytes!("../../assets/logo.png")) {
-        wind.set_icon(Some(icon));
+    // 图标由调用方通过 config.icon 注入；None 时不设置窗口图标。
+    if let Some(icon_bytes) = &config.icon {
+        if let Ok(icon) = PngImage::from_data(icon_bytes) {
+            wind.set_icon(Some(icon));
+        }
     }
 
     let mut body = Pack::default().with_size(ROW_W, 260).with_pos(20, 20);

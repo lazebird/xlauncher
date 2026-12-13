@@ -101,10 +101,14 @@ pub enum Action {
 ///
 /// 回调统一返回 `()`，耗时操作由调用方自行放到后台线程，避免阻塞 FLTK 事件循环
 ///（TDD v1.1：FLTK 事件循环不能被阻塞）。
+///
+/// `icon` 由调用方注入（应用品牌图标），库不内嵌任何默认图标；`None` 时窗口不设置图标。
 pub struct LauncherConfig {
     pub title: String,
     pub home_hint: String,
     pub log_dir: PathBuf,
+    /// 可选窗口图标（PNG 字节）；调用方注入，库不内嵌默认图标。
+    pub icon: Option<Vec<u8>>,
     /// 共享状态快照，由调用方周期更新；窗口定时器读取并刷新标签与按钮。
     pub status: Arc<Mutex<StatusView>>,
     /// 按钮回调。用 Arc 包裹以便窗口定时器与回调共享。
