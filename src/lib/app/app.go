@@ -8,10 +8,10 @@ import (
 	"path/filepath"
 	"time"
 
-	"codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher/src/lib/config"
-	"codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher/src/lib/gui"
-	applog "codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher/src/lib/log"
-	"codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher/src/lib/process"
+	"github.com/lazebird/xlauncher/src/lib/config"
+	"github.com/lazebird/xlauncher/src/lib/gui"
+	applog "github.com/lazebird/xlauncher/src/lib/log"
+	"github.com/lazebird/xlauncher/src/lib/process"
 )
 
 // App is the top-level application orchestrator.

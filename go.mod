@@ -1,4 +1,4 @@
-module codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher
+module github.com/lazebird/xlauncher
 
 go 1.21
 

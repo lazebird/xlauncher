@@ -7,8 +7,8 @@ import (
 	"sync"
 	"time"
 
-	"codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher/src/lib/config"
-	"codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher/src/lib/platform"
+	"github.com/lazebird/xlauncher/src/lib/config"
+	"github.com/lazebird/xlauncher/src/lib/platform"
 )
 
 // Manager controls the lifecycle of a single managed program.

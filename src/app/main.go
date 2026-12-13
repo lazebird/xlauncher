@@ -8,9 +8,9 @@ import (
 	"os"
 	"path/filepath"
 
-	"codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher/src/app/internal/jsoncfg"
-	"codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher/src/lib"
-	applog "codeup.aliyun.com/60e7f4fa52743a5162b61dd9/lazebird/xlauncher/src/lib/log"
+	"github.com/lazebird/xlauncher/src/app/internal/jsoncfg"
+	"github.com/lazebird/xlauncher/src/lib"
+	applog "github.com/lazebird/xlauncher/src/lib/log"
 )
 
 //go:embed default-config.json
