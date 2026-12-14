@@ -17,7 +17,9 @@
 - v1.4 变更：状态文本/命令行/补充信息统一为**普通文本框**（可编辑、可选中、Ctrl+C 复制、正常字体色），淘汰 readOnlyEntry / Output 只读框；命令行超长截断但须鼠标水平滚动/拖动查看选中完整内容，**不做 hover**；主页地址行删除（homepage 仅控制全局主页按钮启用态与 OpenHome）。字段/Action 不变，兼容 v1.3。
 - v1.5 变更（覆盖 v1.3 正常字体色约定）：状态文本**按 tone 文字色着色**（高对比深色），圆点仍标准色；所有文本框须**去输入框边框/底色**（融入行背景的纯文本观感，而非灰色只读框）；按钮须**标准按钮外观**（Go HighImportance+主题图标、Rust FLTK Button），不得退化成纯文本。命令行/补充信息仍正常前景色。字段/Action 不变，兼容 v1.4。
 - v1.6 呈现调整（2026-12-14，不改数据契约）：Go 文本区**弃用 Entry 改 LowImportance Button**（Fyne Entry 覆盖主题仍残留下划线，任何容器包裹都会触发；自定义 renderer 隐藏 border 会让文本一起消失，不可行）；无框纯文本、左对齐、点击复制完整内容，命令行超长截断 14 字符但复制完整值。Rust 补充信息/全局栏/提示行**统一贴底**（bottom_layout 纯坐标函数 + 单测），按钮新增与 Fyne 同款 SVG 图标（`src/src/icons.rs`）。两端均不再支持鼠标拖选部分文本，改为点击复制整行（v1.4 的 Ctrl+C 选中方案已废止，Rust Input 仍可选中 + Ctrl+C）。
-- v1.7 呈现修复（2026-12-14，不改数据契约）：Go 点击文本后 `flashCopied()` 短暂显示「已复制 ✓」600ms 再恢复 + 系统通知（`copyToClipboard()`），提示行 canvas.Text 叠加 `clickableText` 透明层也支持点击复制；Rust 按钮加 `Align::ImageNextToText` 让图标文案同行、`button_group_spacer()` 动态前置 spacer 保持按钮组右对齐、note 显式 `Align::Left`。
+- v1.7 呈现修复（2026-12-14，不改数据契约）：两端点击文本即复制完整值并短暂显示「已复制 ✓」600ms（Go 另有系统通知）；Go 提示行用 canvas.Text + `clickableText` 透明层，Rust 提示行用 `src/src/note.rs` 的 `bind_note_copy()` 给 Frame 注册 `handle()`。Rust 按钮加 `Align::ImageNextToText` 让图标文案同行、`button_group_spacer()` 动态前置 spacer 保持按钮组右对齐、note 显式 `Align::Left`。
+- **FLTK 事件坑**：`app::event_mouse_button()` 对非鼠标事件返回无效值会 transmute panic（exit 134，窗口一启动就 abort）；必须用 `app::event_button()`（i32）+ 先判 `Event::Push` 短路再读按钮。
+- 边距差异（已分析，非 bug）：Rust 硬编码 `CONTENT_TOP=20`/`CONTENT_BOTTOM=380`（上下各 20px，遵守 UI_SPEC）；Go 用 Border 布局 middle 顶 y=0、bottom 底 y=400（上下留白 0）。用户观察到「Rust 上下空白更大」属实，若要统一需两端共同决定留白策略。
 
 ## 布局规范（UI_SPEC v1.7）
 - 窗口 640×400，内容宽 600（左右边距 20）。

@@ -13,6 +13,7 @@
 
 mod icons;
 pub mod model;
+mod note;
 pub mod system;
 mod view;
 

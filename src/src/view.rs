@@ -19,6 +19,7 @@ use fltk::{
 
 use crate::icons;
 use crate::model::{controls_for, label, resolve_state, tone, Action, LauncherConfig, StatusView};
+use crate::note::bind_note_copy;
 
 const POLL_SECS: f64 = 0.4;
 const ROW_BG: Color = Color::from_rgb(248, 248, 248);
@@ -712,6 +713,8 @@ pub fn run(config: &LauncherConfig) -> String {
     note.set_label_size(11);
     // UI 规范 v1.5：提示行与程序行、补充信息统一左对齐（FLTK 默认居中）。
     note.set_align(Align::Inside | Align::Left);
+    // v1.7：点击提示行复制完整 note（与 Go 侧交互一致）。
+    note = bind_note_copy(note, &config.note);
     let note_visible = !config.note.is_empty();
     if note_visible {
         note.show();

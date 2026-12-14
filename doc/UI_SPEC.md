@@ -158,7 +158,7 @@ Rust/FLTK 用普通 `Input` 并去掉 `FlatBox`/只读底色。命令行超长�
 | --- | --- | --- |
 | 程序区 | `container.NewVScroll` 内纵向单行卡片列表 | 纵向 `Pack`，每行横向 `Pack` |
 | 状态/命令行/信息区 | `LowImportance Button` 无框纯文本 + 点击复制，状态文本套 `container.NewThemeOverride` 着色 | 普通 `Input`（可选中 + Ctrl+C），状态文本用 `set_text_color` 着色、去只读底色 |
-| 提示行 | `canvas.Text` 灰色 11px + 透明点击层（点击复制） | `Frame` 灰色 11px，显式 `Align::Left` |
+| 提示行 | `canvas.Text` 灰色 11px + 透明点击层（点击复制） | `Frame` 灰色 11px，显式 `Align::Left` + `handle()` 左键点击复制 |
 | 全局栏 | `container.NewHBox` + `layout.NewSpacer()` | 横向 `Pack` + 弹性占位 + 固定按钮宽 |
 
 映射只改变控件类型，不改变分区顺序、文案、配色与按钮语义。
