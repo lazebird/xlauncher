@@ -72,23 +72,30 @@ type Config struct {
 
 // GUI 持有 Fyne 窗口状态。
 type GUI struct {
-	cfg     Config
-	cards   map[string]*programCard
-	fyneApp fyne.App
-	window  fyne.Window
-	homeBtn *widget.Button
-	logBtn  *widget.Button
+	cfg       Config
+	cards     map[string]*programCard
+	fyneApp   fyne.App
+	window    fyne.Window
+	homeBtn   *widget.Button
+	logBtn    *widget.Button
+	actionBar *fyne.Container // 可见性变化后需 Refresh 触发 HBox 重排（Resize 同尺寸不会重排）
 
-	// v1.4：信息区只有补充信息一行（普通文本框）；主页地址行已删除。
-	detailEntry *widget.Entry
+	// v1.6：信息区只有补充信息一行（无框纯文本按钮）；主页地址行已删除。
+	detailEntry *widget.Button
 	detailRow   fyne.CanvasObject
 	infoArea    *fyne.Container
 	noteLabel   *canvas.Text
+	noteContent fyne.CanvasObject // 提示行文本 + 透明点击层（点击复制）
 	noteArea    *fyne.Container
 
 	lastDetail string
 	lastNote   string
 	infoShown  bool // 信息区当前是否可见；仅变化时重建，避免清除用户选中
+
+	// v1.8：全局主页/日志按钮按需显示；记录当前可见态，仅变化时 Show/Hide。
+	// 初值与控件默认可见态一致，首帧按配置修正。
+	homeShown bool
+	logShown  bool
 }
 
 func newGUI(cfg Config) *GUI {
@@ -104,6 +111,32 @@ func (g *GUI) dispatch(action Action, legacy func()) {
 	if legacy != nil {
 		legacy()
 	}
+}
+
+// applyGlobalVisibility 按配置值决定主页/日志按钮的可见性（v1.8）。
+// 没有对应地址/目录时按钮完全隐藏、不占宽度，而不是置灰占位；每次刷新重新判定。
+func (g *GUI) applyGlobalVisibility(homepage, logDir string) {
+	homeChanged := setVisibleTracked(g.homeBtn, homepage != "", &g.homeShown)
+	logsChanged := setVisibleTracked(g.logBtn, logDir != "", &g.logShown)
+	// Fyne 的 Container.Resize 在尺寸不变时不会重排；隐藏控件后必须显式 Refresh。
+	if (homeChanged || logsChanged) && g.actionBar != nil {
+		g.actionBar.Refresh()
+	}
+}
+
+// setVisibleTracked 只在可见性变化时 Show/Hide，避免每秒轮询触发无谓重绘；
+// 返回值表示本次是否发生变化。
+func setVisibleTracked(button *widget.Button, visible bool, last *bool) bool {
+	if *last == visible {
+		return false
+	}
+	if visible {
+		button.Show()
+	} else {
+		button.Hide()
+	}
+	*last = visible
+	return true
 }
 
 // Run 创建并显示 Fyne 窗口，阻塞至窗口关闭。必须在主 goroutine 调用。
@@ -125,14 +158,14 @@ func Run(cfg Config) error {
 		}
 	}
 
-	// 信息区（按需）：v1.4 只有补充信息一行，普通文本框可选中复制。
+	// 信息区（按需）：v1.6 只有补充信息一行，无框纯文本、点击复制。
 	// 初始为空容器；refresh 只在内容非空时加入行，避免空内容时占位。
-	detailValue, detailRow := newInfoRow("补充信息")
+	detailValue, detailRow := newInfoRow("补充信息", "")
 	g.detailEntry = detailValue
 	g.detailRow = detailRow
 	g.infoArea = container.NewVBox()
 
-	// 全局操作栏：主页 → 日志 → 弹性 → 退出。
+	// 全局操作栏：主页 → 日志 → 弹性 → 退出（v1.8：主页/日志按需显示）。
 	g.homeBtn = widget.NewButtonWithIcon(LabelHome, theme.HomeIcon(), func() {
 		g.dispatch(Action{Kind: ActionOpenHome}, g.onOpenHome)
 	})
@@ -140,10 +173,14 @@ func Run(cfg Config) error {
 		g.dispatch(Action{Kind: ActionOpenLogs}, g.onOpenLogDir)
 	})
 	exitBtn := widget.NewButtonWithIcon(LabelQuit, theme.CancelIcon(), g.onQuit)
+	// 隐藏的按钮不参与 HBox 布局，弹性间隔仍把退出推到右侧。
 	actionBar := container.NewHBox(g.homeBtn, g.logBtn, layout.NewSpacer(), exitBtn)
+	g.actionBar = actionBar
+	g.homeShown, g.logShown = true, true
+	g.applyGlobalVisibility(cfg.Homepage, cfg.LogDir)
 
 	// 提示行（按需）：note 非空才创建。
-	g.noteLabel = newNoteLabel()
+	g.noteLabel, g.noteContent = newNoteLabel()
 	g.noteArea = container.NewVBox()
 
 	// 程序行显式 8px 间距（UI 规范 4.2），不依赖主题默认 padding。
@@ -151,6 +188,8 @@ func Run(cfg Config) error {
 	programs := container.NewVScroll(cardList)
 	middle := container.NewBorder(nil, g.infoArea, nil, nil, programs)
 	bottom := container.NewVBox(actionBar, g.noteArea)
+	// v1.9：两端上下贴边（留白 0），与 Rust CONTENT_TOP=0 / CONTENT_BOTTOM=400 对齐。
+	// 程序行栅格自身宽 600，横向左右 20px 由卡片内部布局保证。
 	content := container.NewBorder(nil, bottom, nil, nil, middle)
 	g.window.SetContent(content)
 	g.window.SetCloseIntercept(g.onQuit)
@@ -184,8 +223,8 @@ func (g *GUI) refresh(cardList *fyne.Container) {
 	note := g.cfg.Note
 
 	fyne.Do(func() {
-		setEnabled(g.homeBtn, homepage != "")
-		setEnabled(g.logBtn, g.cfg.LogDir != "")
+		// v1.8：主页/日志按需显示，隐藏后不占位；退出仍靠右。
+		g.applyGlobalVisibility(homepage, g.cfg.LogDir)
 
 		// 信息区：v1.4 只显示补充信息一行，非空才占位。
 		if detail != g.lastDetail {
@@ -210,7 +249,7 @@ func (g *GUI) refresh(cardList *fyne.Container) {
 				g.noteLabel.Refresh()
 				g.lastNote = note
 			}
-			g.noteArea.Objects = []fyne.CanvasObject{g.noteLabel}
+			g.noteArea.Objects = []fyne.CanvasObject{g.noteContent}
 			g.noteArea.Refresh()
 		} else if len(g.noteArea.Objects) != 0 {
 			g.noteArea.Objects = nil

@@ -1,114 +1,87 @@
-# Go 实现接口使用说明
+# xlauncher 统一使用说明
 
-> 本实现以 `main` 分支的 [接口契约 v1.5](CONTRACT.md) 与 [UI 规范 v1.5](UI_SPEC.md) 为基础。
-> 两份文档随本分支一同保留，便于离线查阅；**规范冲突时以 main 分支为准**。
-> 本文只描述 Go 特有的参数、API 与构建方式。
+`main` 分支同时提供 Go 与 Rust 两套实现，共同遵循 [接口契约 v1.6](CONTRACT.md) 与
+[UI 规范 v1.9](UI_SPEC.md)。本文给出选择指引与参数对照；语言细节见：
 
-## 1. 定位
+- [Go 使用说明](USAGE-go.md)
+- [Rust 使用说明](USAGE-rust.md)
+- [Rust 实现说明](RUST-IMPLEMENTATION.md)
 
-Go 实现既提供视图层，也自带进程编排：
+## 选择哪套实现
 
-- `github.com/lazebird/xlauncher/src/lib`：顶层入口 `xlauncher.Run`，校验配置、启动进程池、运行 GUI。
-- `src/lib/config`：零外部依赖的类型契约 `LauncherConfig` / `ProgramDef`。
-- `src/lib/process`：进程池、健康检查、日志。
-- `src/lib/gui`：Fyne 视图层，`gui.Run(gui.Config)` 是契约覆盖的接口。
-
-## 2. 快速使用（推荐）
-
-```go
-package main
-
-import (
-    "log"
-
-    "github.com/lazebird/xlauncher/src/lib"
-    "github.com/lazebird/xlauncher/src/lib/config"
-)
-
-func main() {
-    cfg := config.LauncherConfig{
-        WindowTitle:  "xlauncher - demo",
-        HomePageURL:  "http://127.0.0.1:4040",
-        Detail:       "监听 4040 端口", // 可选；非空时在信息区显示
-        Note:         "业务页面请在系统默认浏览器中打开。", // 可选；非空时在末行显示
-        LogDir:       "data",
-        IconPath:     "assets/logo.png", // 可选；库不内嵌图标
-        Programs: []config.ProgramDef{
-            {
-                ID:      "backend",
-                Cmd:     "./server",
-                Args:    []string{"--port", "4040"},
-                WorkDir: "./server",
-                URL:     "http://127.0.0.1:4040",
-            },
-        },
-    }
-    if err := xlauncher.Run(cfg); err != nil {
-        log.Fatal(err) // 退出原因必须记录
-    }
-}
-```
-
-配置也会从 `config.json` 加载，见 `src/app/main.go`；文件不存在时会写出 `default-config.json`。
-
-## 3. 视图层单独使用（与 Rust 对齐的接口）
-
-如果宿主自行管理进程，可以直接调用视图层，接口与 Rust 分支的 `run(&LauncherConfig)` 对齐：
-
-```go
-import "github.com/lazebird/xlauncher/src/lib/gui"
-
-err := gui.Run(gui.Config{
-    Title:    "xlauncher - demo",
-    Homepage: "http://127.0.0.1:4040",
-    Detail:   "监听 4040 端口", // 可选；非空时在信息区显示
-    Note:     "业务页面请在系统默认浏览器中打开。", // 可选；非空时在末行显示
-    LogDir:   "data",
-    Status: func() []gui.ProgramStatus {
-        return []gui.ProgramStatus{{
-            ID: "backend", Cmd: "./server --port 4040",
-            URL: "http://127.0.0.1:4040",
-            State: gui.StateRunning, // starting/running/stopping/stopped/failed
-        }}
-    },
-    OnAction: func(a gui.Action) {
-        // Action{Kind: start|stop|restart|open|open_home|open_logs|quit, ID: ...}
-        // 耗时操作请放到 goroutine，勿阻塞 Fyne 事件循环
-    },
-})
-```
-
-### 参数对照
-
-| 契约参数 | Go 字段 | 备注 |
+| 需求 | 推荐 | 入口 |
 | --- | --- | --- |
-| title | `Config.Title` / `LauncherConfig.WindowTitle` | 为空默认 `xlauncher` |
-| homepage | `Config.Homepage` / `LauncherConfig.HomePageURL` | 为空时主页按钮禁用；非空时启用，不在信息区显示；启用态随内容变化动态同步 |
-| detail | `Config.Detail` / `LauncherConfig.Detail` | 窗口级全局唯一，非空时在信息区显示，为空则整行不占位；不逐程序展示 |
-| note | `Config.Note` / `LauncherConfig.Note` | 非空时在末行显示（rgb(110,110,110)/11px），为空则不创建该行 |
-| log_dir | `Config.LogDir` / `LauncherConfig.LogDir` | 为空时日志按钮禁用；非空时启用 |
-| icon | `Config.IconPath` / `LauncherConfig.IconPath` | Go 传文件路径；Rust 传 PNG 字节 |
-| statuses | `Config.Status() []ProgramStatus` | Go 用拉取函数；Rust 用 `Arc<Mutex<StatusView>>` |
-| on_action | `Config.OnAction func(Action)` | 统一为单回调 |
+| 希望库自带进程编排、健康检查与日志 | Go | `xlauncher.Run(config.LauncherConfig)` |
+| 已有进程编排，只需嵌入一个状态窗口 | Rust | `xlauncher::run(&LauncherConfig) -> String` |
+| 只想复用视图层、自行管理全部行为 | Go 视图层 | `gui.Run(gui.Config)` |
 
-`ProgramStatus` 支持契约的 `State` / `Text` / `Tone` 字段；旧的 `Status` 与 `Detail` 字段仍可用但已弃用，
-补充信息统一由**窗口级**的 `Config.Detail` 提供（信息区只显示一条，不逐程序展示），`ProgramStatus.Detail` 不参与渲染。
-新代码应使用 `State`。`OnStop` / `OnRestart` / `OnOpen` 仅在 `OnAction` 为空时生效。
+两端都通过单一回调（`Go: OnAction func(Action)` / `Rust: on_action: Arc<dyn Fn(Action)>`）外发按钮意图，
+耗时操作由宿主放到后台，不阻塞 GUI 事件循环。
 
-布局遵循本分支 UI 规范 v1.5：固定分区只有程序区与全局栏；信息区（补充信息）与提示行按内容存在与否占位，
-不再有固定的主页地址行与汇总行。
+## 参数对照
 
-## 4. Go 特有能力
+| 契约参数 | Go 字段 | Rust 字段 | 备注 |
+| --- | --- | --- | --- |
+| title | `Config.Title` / `LauncherConfig.WindowTitle` | `LauncherConfig.title` | 为空默认 `xlauncher` |
+| homepage | `Config.Homepage` / `LauncherConfig.HomePageURL` | `StatusView.home_url` | 空时主页按钮隐藏且不占位；v1.4 起不渲染地址行 |
+| detail | `Config.Detail` / `LauncherConfig.Detail` | `StatusView.detail` | 窗口级全局唯一，非空在信息区显示 |
+| note | `Config.Note` / `LauncherConfig.Note` | `LauncherConfig.note` | 非空在末行显示（灰色 11px） |
+| log_dir | `Config.LogDir` / `LauncherConfig.LogDir` | `LauncherConfig.log_dir` | 空时日志按钮隐藏且不占位 |
+| icon | `Config.IconPath`（文件路径） | `LauncherConfig.icon: Option<Vec<u8>>`（PNG 字节） | 库不内嵌图标 |
+| statuses | `Config.Status() []ProgramStatus` | `LauncherConfig.status: Arc<Mutex<StatusView>>` | Go 拉取 / Rust 共享快照 |
+| on_action | `Config.OnAction func(Action)` | `LauncherConfig.on_action` | 统一单回调 |
 
-- 进程池：`ProgramDef` 支持 `Cmd` / `Args` / `Env` / `WorkDir` / `HealthCheck` / `URL`。
-- 健康检查：`HealthCheckDef{Period, Retry}`；未显式配置时在设置 `URL` 后自动启用。
-- 退出：GUI 关闭后 `Run` 统一调用 `pool.StopAll`（10s 超时），错误由调用方记录。
+`ProgramView` 字段：`id / cmd / state / text / tone / url / detail`（`detail` 自 v1.2 弃用）。
+状态键 `starting / running / stopping / stopped / failed`；色调键 `ok / warn / fail / idle`。
 
-## 5. 构建与验证
+## v1.5 视觉约定（含 v1.6 / v1.7 呈现调整、v1.8 按需显示与 v1.9 边距对齐）
+
+- 状态文本按色调键着色（圆点色与文字色两套映射，均为高对比深色），命令行与补充信息保持正常前景色。
+- **v1.6**：命令行、状态文本与补充信息改为**无框纯文本**（Go 用 LowImportance Button，
+  Rust 用无边框 Input）。Go 侧点击文本即把完整内容放入剪贴板；超长命令行显示省略号，
+  复制仍取完整值。此前用可编辑 Entry 覆盖主题的方式会在 Fyne 中残留输入框下划线，
+  已弃用。
+- 按钮为标准按钮外观且**两端均带图标**（Go 用 Fyne 主题图标，Rust 内嵌同款 SVG），
+  按状态显示/隐藏，隐藏不占宽，顺序固定为 启动 → 停止 → 重启 → 打开。
+- **v1.6**：补充信息、全局栏与提示行统一贴窗口底部；内容为空时不占位。
+- **v1.7**：两端路径/状态/补充信息/提示行点击即复制完整值，并有界面内「已复制 ✓」短暂提示
+  （Go 另发系统通知；Rust 文本框仍可选中 + Ctrl+C）。Rust 按钮图标与文案水平并排、
+  程序区按钮右对齐、提示行左对齐且支持左键点击复制。
+- **v1.8**：全部值驱动元素按需显示——程序行「打开」按 `url`、全局「主页」按 `homepage`/`home_url`、
+  「日志」按 `log_dir`、信息区按 `detail`、提示行按 `note`；未设置对应值时完全隐藏、不占位，
+  且每次刷新重新判定（隐藏后退出仍靠右）。
+- **v1.9**：两端上下贴边（留白 0）——Go 用 Border 铺满 640×400，Rust 用 `CONTENT_TOP=0` /
+  `CONTENT_BOTTOM=400`（左右仍各 20px）；全局栏 spacer 移至主页/日志之后，主页/日志靠左、
+  退出靠右（修复 v1.8 把它们一起推到右侧的回归）。
+
+## 样例：同一份逻辑，Go / Rust 双版本
+
+所有用例的标题、主页、日志目录、补充信息、提示行与程序列表都定义在**单一事实来源**
+[`src/examples/scenarios.txt`](../src/examples/scenarios.txt)。两端宿主读取同一份文件，
+分别调用 `xlauncher.Run`（Go）与 `xlauncher::run`（Rust），因此**同一用例打开后界面与功能几乎一致**：
+
+| 场景 | 服务 | Go 宿主 | Rust 宿主 |
+| --- | --- | --- | --- |
+| `node-service` | Node.js HTTP 服务（4101） | `dist/example-go-host` | `dist/example-rust-host` |
+| `go-service` | Go HTTP 服务（4102） | 同上 | 同上 |
+| `multi-app` | 后端 + 前端双服务（4103 / 4104） | 同上 | 同上 |
 
 ```bash
-go test ./src/lib/...
-go build ./src/app
+bash scripts/build-all.sh   # 一次编译两端宿主 + 共用服务二进制 + 复制场景文件
+# 同一用例分别用两端打开（在仓库根目录执行）：
+./dist/example-go-host    multi-app dist/scenarios.txt
+./dist/example-rust-host  multi-app dist/scenarios.txt
 ```
 
-构建脚本见 `scripts/`；平台差异见 `doc/platform-notes.md`。
+Go 版由库自带进程池负责启停与健康检查；Rust 版由 `src/examples/rust-host/src/runtime.rs`
+在回调中真实拉起/停止子进程并做 TCP 探活（500ms × 10 次，与 Go 侧一致）。
+`bash scripts/test-all.sh` 的最后一环会逐场景比对两端 `--print` 的规范字段，确保解析逻辑一致。
+
+历史独立示例（`01-node-service` / `02-go-service` / `03-multi-app`，内嵌二进制的单文件分发形态）仍保留。
+
+构建与验证：
+
+```bash
+bash scripts/test-all.sh       # 全量统一验证（含双端场景一致性）
+bash scripts/build-examples.sh # 仅构建历史独立 Go 样例
+```
