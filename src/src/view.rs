@@ -1,7 +1,7 @@
 //! FLTK 启动器窗口：渲染程序状态快照并转发按钮意图，不执行业务。
 //!
-//! UI 文案、状态语义、配色与按钮规则遵循 main 分支 `doc/UI_SPEC.md` v1.5；
-//! 数据契约见 `doc/CONTRACT.md` v1.5。`programs` 为空时回退到旧 backend/frontend 字段。
+//! UI 文案、状态语义、配色与按钮规则遵循 main 分支 `doc/UI_SPEC.md` v1.9；
+//! 数据契约见 `doc/CONTRACT.md` v1.6。`programs` 为空时回退到旧 backend/frontend 字段。
 
 use std::sync::{Arc, Mutex};
 
@@ -11,35 +11,50 @@ use fltk::{
     enums::{Align, Color, Event, Font, FrameType},
     frame::Frame,
     group::{Group, Pack, PackType},
-    image::PngImage,
+    image::{PngImage, SvgImage},
     input::Input,
     prelude::*,
     window::Window,
 };
 
+use crate::action_bar::{build_action_bar, home_visible, logs_visible, ActionBarControls};
+use crate::icons;
 use crate::model::{controls_for, label, resolve_state, tone, Action, LauncherConfig, StatusView};
+use crate::note::bind_note_copy;
 
 const POLL_SECS: f64 = 0.4;
 const ROW_BG: Color = Color::from_rgb(248, 248, 248);
-const ROW_W: i32 = 600;
+pub(crate) const ROW_W: i32 = 600;
 const LABEL_W: i32 = 92;
 const CMD_W: i32 = 110;
-const BUTTON_W: i32 = 62;
+pub(crate) const BUTTON_W: i32 = 62;
 const BUTTON_H: i32 = 26;
-const BUTTON_GROUP_W: i32 = BUTTON_W * 4 + 18;
+pub(crate) const BUTTON_GAP: i32 = 6;
+const BUTTON_GROUP_W: i32 = BUTTON_W * 4 + BUTTON_GAP * 3;
 
-/// 圆点标准色（UI 规范 3）。
+// 底部固定分区：窗口 640×400，左右边距 20，上下贴边（留白 0）。
+// v1.9：CONTENT_TOP/BOTTOM 由 20/380 改为 0/400，与 Go 侧 Border 布局对齐。
+const CONTENT_X: i32 = 20;
+const CONTENT_TOP: i32 = 0;
+const CONTENT_BOTTOM: i32 = 400;
+const INFO_H: i32 = 26;
+pub(crate) const BAR_H: i32 = 32;
+const NOTE_H: i32 = 26;
+const SECTION_GAP: i32 = 8;
+
+/// 圆点色（UI 规范 v1.5 第 3 节）：标准色调色，仅用于状态圆点。
+#[must_use]
 fn tone_color(tone: &str) -> Color {
     match tone {
-        tone::OK => Color::from_rgb(76, 175, 80),
-        tone::WARN => Color::from_rgb(255, 152, 0),
-        tone::FAIL => Color::from_rgb(176, 0, 32),
-        _ => Color::from_rgb(158, 158, 158),
+        tone::OK => Color::from_rgb(76, 175, 80),   // #4CAF50
+        tone::WARN => Color::from_rgb(255, 152, 0), // #FF9800
+        tone::FAIL => Color::from_rgb(176, 0, 32),  // #B00020
+        _ => Color::from_rgb(158, 158, 158),        // #9E9E9E
     }
 }
 
-/// 状态文字色（UI 规范 v1.5）：按 tone 返回高对比深色，确保在浅色行背景上清晰可读。
-/// 与圆点标准色区分：ok/warn 用更深的同色系，idle 用深灰而非浅灰。
+/// 状态文字色（UI 规范 v1.5 第 3 节）：高对比深色，确保浅色行背景上可读。
+/// 与圆点色是两套独立映射，均由测试断言；只作用于状态文本，不影响命令行/补充信息。
 #[must_use]
 fn tone_text_color(tone: &str) -> Color {
     match tone {
@@ -55,9 +70,18 @@ fn text_changed(previous: &str, next: &str) -> bool {
     previous != next
 }
 
+/// 普通文本框（UI 规范 v1.5）：可编辑、可选中、Ctrl+C 复制、单行内建水平滚动，
+/// 但去掉输入框边框/底色（FlatBox + 行背景色），呈现融入行背景的纯文本观感。
+fn plain_input(w: i32, h: i32) -> Input {
+    let mut input = Input::default().with_size(w, h);
+    input.set_frame(FrameType::FlatBox);
+    input.set_color(ROW_BG);
+    input.set_text_size(13);
+    input
+}
+
 /// 渲染一行"标签 + 普通文本框"，返回（行容器，值控件）以支持按需显示。
-/// v1.4：值控件改为普通 Input（可编辑、可选中、Ctrl+C 复制、内建横向滚动），
-/// 不再使用只读 Output。
+/// v1.5：值控件为普通 Input（可编辑、可选中、Ctrl+C 复制、内建横向滚动）+ 去输入框框感。
 fn info_row(label_text: &str, initial: &str) -> (Pack, Input) {
     let mut row = Pack::default().with_size(ROW_W, 26);
     row.set_type(PackType::Horizontal);
@@ -66,14 +90,13 @@ fn info_row(label_text: &str, initial: &str) -> (Pack, Input) {
         .with_size(LABEL_W, 26)
         .with_label(label_text)
         .with_align(Align::Inside | Align::Left);
-    let mut value = Input::default().with_size(ROW_W - LABEL_W - 6, 26);
+    let mut value = plain_input(ROW_W - LABEL_W - 6, 26);
     value.set_value(initial);
-    value.set_text_size(13);
     row.end();
     (row, value)
 }
 
-type ActionCallback = Arc<dyn Fn(Action) + Send + Sync>;
+pub(crate) type ActionCallback = Arc<dyn Fn(Action) + Send + Sync>;
 
 #[derive(Clone, Copy)]
 struct ProgramEntry<'a> {
@@ -157,6 +180,7 @@ struct ProgramRow {
     cmd: Input,
     status: Input,
     group: Pack,
+    spacer: Frame,
     buttons: ProgramButtons,
     current_id: Arc<Mutex<String>>,
     last_cmd: String,
@@ -167,7 +191,7 @@ struct ProgramRow {
     row_shown: Option<bool>,
 }
 
-fn bind_button(
+pub(crate) fn bind_button(
     mut button: Button,
     make_action: fn(String) -> Action,
     id: Arc<Mutex<String>>,
@@ -180,12 +204,37 @@ fn bind_button(
     });
 }
 
-fn bind_quit_button(mut button: Button, on_action: &ActionCallback) {
+pub(crate) fn bind_quit_button(mut button: Button, on_action: &ActionCallback) {
     let cb = Arc::clone(on_action);
     button.set_callback(move |_| {
         cb(Action::Quit);
         app::quit();
     });
+}
+
+/// 给按钮附加与 Go/Fyne 同款 SVG 图标（UI 规范 v1.5：两端按钮均带图标）。
+/// `ImageNextToText` 让图标与文案水平并排，避免 FLTK 默认的「图标在上、文案在下」
+/// 把 26px 高的按钮撑成两行。
+pub(crate) fn with_icon(mut button: Button, image: Option<SvgImage>) -> Button {
+    if let Some(image) = image {
+        button.set_image(Some(image));
+        button.set_align(Align::Inside | Align::Center | Align::ImageNextToText);
+    }
+    button
+}
+
+/// 按钮组左填充宽度：隐藏的按钮不占位，用前置 spacer 吸收剩余宽度，
+/// 让可见按钮始终靠右（与 Go 侧 spacer + 右对齐按钮组语义一致）。
+/// 返回 (是否显示 spacer, spacer 宽度)；四个按钮全可见时无需 spacer。
+#[must_use]
+fn button_group_spacer(visible: usize) -> (bool, i32) {
+    // 先夹紧到 0..=4，再用 try_from 转换，避免 clippy 的窄化告警。
+    let visible = i32::try_from(visible.min(4)).unwrap_or(4);
+    if visible == 4 {
+        return (false, 0);
+    }
+    let width = BUTTON_GROUP_W - visible * (BUTTON_W + BUTTON_GAP);
+    (true, width.max(0))
 }
 
 /// 构造一行程序。按钮在按钮组打开后创建，确保挂载到组而非外层行容器。
@@ -204,32 +253,44 @@ fn program_row(on_action: &ActionCallback) -> ProgramRow {
     let id_label = Frame::default()
         .with_size(LABEL_W, 30)
         .with_align(Align::Inside | Align::Left);
-    // v1.4：命令行与状态文本均为普通 Input 文本框：可选中、Ctrl+C 复制，
-    // 单行超长时内建水平滚动/拖动可查看并选中完整内容，不实现 hover。
-    let mut cmd = Input::default().with_size(CMD_W, 30);
+    // v1.5：命令行与状态文本均为普通 Input 文本框：可选中、Ctrl+C 复制，
+    // 单行超长时内建水平滚动/拖动可查看并选中完整内容，不实现 hover；
+    // 去输入框边框/底色，状态文本按 tone 文字色着色（命令行保持正常前景色）。
+    let mut cmd = plain_input(CMD_W, 30);
     cmd.set_text_font(Font::Courier); // 等宽字体（UI 规范 4.2）
-    cmd.set_text_size(13);
     let status_w = ROW_W - 20 - LABEL_W - CMD_W - BUTTON_GROUP_W - 18;
-    let mut status = Input::default().with_size(status_w, 30);
+    let mut status = plain_input(status_w, 30);
     status.set_value("");
-    status.set_text_color(tone_text_color(tone::IDLE));
-    status.set_text_size(13);
 
     let mut group = Pack::default().with_size(BUTTON_GROUP_W, BUTTON_H);
     group.set_type(PackType::Horizontal);
-    group.set_spacing(6);
-    let start = Button::default()
-        .with_size(BUTTON_W, BUTTON_H)
-        .with_label(label::START);
-    let stop = Button::default()
-        .with_size(BUTTON_W, BUTTON_H)
-        .with_label(label::STOP);
-    let restart = Button::default()
-        .with_size(BUTTON_W, BUTTON_H)
-        .with_label(label::RESTART);
-    let open = Button::default()
-        .with_size(BUTTON_W, BUTTON_H)
-        .with_label(label::OPEN);
+    group.set_spacing(BUTTON_GAP);
+    // 前置弹性占位：apply() 按可见按钮数调整宽度，按钮组整体右对齐。
+    let spacer = Frame::default().with_size(BUTTON_GROUP_W, BUTTON_H);
+    let start = with_icon(
+        Button::default()
+            .with_size(BUTTON_W, BUTTON_H)
+            .with_label(label::START),
+        icons::start(),
+    );
+    let stop = with_icon(
+        Button::default()
+            .with_size(BUTTON_W, BUTTON_H)
+            .with_label(label::STOP),
+        icons::stop(),
+    );
+    let restart = with_icon(
+        Button::default()
+            .with_size(BUTTON_W, BUTTON_H)
+            .with_label(label::RESTART),
+        icons::restart(),
+    );
+    let open = with_icon(
+        Button::default()
+            .with_size(BUTTON_W, BUTTON_H)
+            .with_label(label::OPEN),
+        icons::open(),
+    );
     group.end();
     row.end();
 
@@ -261,6 +322,7 @@ fn program_row(on_action: &ActionCallback) -> ProgramRow {
         cmd,
         status,
         group,
+        spacer,
         buttons: ProgramButtons {
             start,
             stop,
@@ -287,11 +349,10 @@ impl ProgramRow {
         // 只在文本变化时写回，避免清除用户正在进行的选中/复制。
         update_input_tracked(&mut self.cmd, &mut self.last_cmd, entry.cmd);
         update_input_tracked(&mut self.status, &mut self.last_text, entry.text);
-        // v1.5：圆点用标准色，状态文本按 tone 用高对比深色着色。
-        let color = tone_color(entry.tone_key);
-        self.dot.set_color(color);
+        // v1.5：圆点用标准色调色，状态文本用同色调的高对比文字色，二者同步更新。
+        self.dot.set_color(tone_color(entry.tone_key));
         self.dot.redraw();
-        // 只在色调变化时写回，避免无谓重绘打断选中。
+        // 只在色调变化时写回，避免每轮刷新重绘打断用户选中/复制。
         if self.shown_tone.as_deref() != Some(entry.tone_key) {
             self.status.set_text_color(tone_text_color(entry.tone_key));
             self.status.redraw();
@@ -310,6 +371,27 @@ impl ProgramRow {
             set_visible(&mut self.buttons.stop, next.1);
             set_visible(&mut self.buttons.restart, next.2);
             set_visible(&mut self.buttons.open, next.3);
+            // 可见按钮数量决定左填充：按钮组靠右，不随状态左右跳动。
+            let visible = usize::from(next.0)
+                + usize::from(next.1)
+                + usize::from(next.2)
+                + usize::from(next.3);
+            let (show_spacer, spacer_w) = button_group_spacer(visible);
+            if show_spacer {
+                self.spacer.show();
+            } else {
+                self.spacer.hide();
+            }
+            self.spacer.set_size(spacer_w, BUTTON_H);
+            // 重新 resize 触发 Pack 按当前可见子控件重排（FLTK 无公开 relayout）。
+            let (x, y, w, h) = (
+                self.group.x(),
+                self.group.y(),
+                self.group.w(),
+                self.group.h(),
+            );
+            self.group.resize(x, y, w, h);
+            self.group.redraw();
             self.shown = Some(next);
         }
     }
@@ -345,6 +427,7 @@ fn set_visible(button: &mut Button, visible: bool) {
 struct InfoArea {
     detail_row: Pack,
     detail: Input,
+    last_visible: Option<bool>,
 }
 
 fn set_row_visible(row: &mut Pack, visible: bool) {
@@ -355,51 +438,76 @@ fn set_row_visible(row: &mut Pack, visible: bool) {
     }
 }
 
-/// 全局按钮的动态启用态控制（UI 规范 v1.2：每次刷新重新判定）。
-/// Button 的 clone 共享同一底层控件，故可把副本交给 ticker 控制启用态。
-struct ActionBarControls {
-    home: Button,
-    logs: Button,
-    log_dir_enabled: bool,
-    home_last: Option<bool>,
-    logs_last: Option<bool>,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct BottomLayout {
+    program_h: i32,
+    info_y: i32,
+    bar_y: i32,
+    note_y: i32,
 }
 
-/// 全局按钮启用态的纯判定（UI 规范 v1.2）：地址内容非空即启用。
-fn home_enabled(home_url: &str) -> bool {
-    !home_url.is_empty()
-}
-
-fn logs_enabled(log_dir: &std::ffi::OsStr) -> bool {
-    !log_dir.is_empty()
-}
-
-impl ActionBarControls {
-    fn apply(&mut self, home_enabled: bool) {
-        set_enabled_tracked(&mut self.home, home_enabled, &mut self.home_last);
-        set_enabled_tracked(&mut self.logs, self.log_dir_enabled, &mut self.logs_last);
+/// 纯坐标计算：从窗口底部向上依次排提示行、全局栏、补充信息，剩余高度给程序区。
+/// 与 Go 侧 `container.NewBorder(nil, bottom, ...)` 语义一致（UI 规范 v1.5），
+/// 空内容不占位，便于不依赖 GUI 单测断言贴底约束。
+fn bottom_layout(info_visible: bool, note_visible: bool) -> BottomLayout {
+    let mut y = CONTENT_BOTTOM;
+    let note_y = if note_visible {
+        y -= NOTE_H;
+        let pos = y;
+        y -= SECTION_GAP;
+        pos
+    } else {
+        0
+    };
+    y -= BAR_H;
+    let bar_y = y;
+    y -= SECTION_GAP;
+    let info_y = if info_visible {
+        y -= INFO_H;
+        let pos = y;
+        y -= SECTION_GAP;
+        pos
+    } else {
+        0
+    };
+    BottomLayout {
+        program_h: y - CONTENT_TOP,
+        info_y,
+        bar_y,
+        note_y,
     }
 }
 
-/// 只在启用态变化时调用 activate/deactivate，避免无谓重绘。
-fn set_enabled_tracked(button: &mut Button, enabled: bool, last: &mut Option<bool>) {
-    if *last != Some(enabled) {
-        if enabled {
-            button.activate();
-        } else {
-            button.deactivate();
-        }
-        *last = Some(enabled);
+/// 把补充信息 / 全局栏 / 提示行贴到窗口底部，程序区占据其上的剩余空间。
+/// 按需显示时由 ticker 重新调用，避免底部区域被程序区顶到窗口中部。
+fn layout_bottom(
+    program_area: &mut Pack,
+    detail_row: &mut Pack,
+    action_bar: &mut Pack,
+    note: &mut Frame,
+    info_visible: bool,
+    note_visible: bool,
+) {
+    let layout = bottom_layout(info_visible, note_visible);
+    if note_visible {
+        note.set_pos(CONTENT_X, layout.note_y);
     }
+    action_bar.set_pos(CONTENT_X, layout.bar_y);
+    if info_visible {
+        detail_row.set_pos(CONTENT_X, layout.info_y);
+    }
+    program_area.set_size(ROW_W, layout.program_h.max(INFO_H));
 }
 
-/// 构造定时刷新回调：只更新展示、按钮可见性与全局按钮启用态，不触碰业务状态。
+/// 构造定时刷新回调：只更新展示、程序按钮可见性与全局按钮可见性，不触碰业务状态。
 fn status_ticker(
     config: &LauncherConfig,
     rows: Vec<ProgramRow>,
+    mut program_area: Pack,
     mut info: InfoArea,
     mut note: Frame,
     mut bar: ActionBarControls,
+    note_visible: bool,
 ) -> Arc<Mutex<dyn FnMut() + Send>> {
     let status = Arc::clone(&config.status);
     let note_text = config.note.clone();
@@ -422,13 +530,25 @@ fn status_ticker(
             row.hide_row();
         }
 
-        // 信息区：v1.4 只有补充信息一行，非空才显示；主页地址不再渲染。
-        set_row_visible(&mut info.detail_row, !view.detail.is_empty());
+        // 信息区：非空才显示；可见性变化时重新贴底，空内容不占位（UI 规范 v1.5）。
+        let info_visible = !view.detail.is_empty();
+        if info.last_visible != Some(info_visible) {
+            set_row_visible(&mut info.detail_row, info_visible);
+            layout_bottom(
+                &mut program_area,
+                &mut info.detail_row,
+                &mut bar.bar,
+                &mut note,
+                info_visible,
+                note_visible,
+            );
+            info.last_visible = Some(info_visible);
+        }
         update_input_tracked(&mut info.detail, &mut last_detail, &view.detail);
 
-        // 全局按钮启用态：每次刷新按当前地址内容重新判定（v1.2）。
-        // 主页地址由空变非空时自动启用，日志目录同理。
-        bar.apply(home_enabled(&view.home_url));
+        // v1.8：全局主页/日志按钮每次刷新按当前值重新判定可见性，
+        // 地址由空变非空后自动显示，隐藏时收缩 spacer 让退出保持靠右。
+        bar.apply(home_visible(&view.home_url));
     };
     Arc::new(Mutex::new(tick))
 }
@@ -442,32 +562,19 @@ fn update_input_tracked(widget: &mut Input, previous: &mut String, next: &str) {
     }
 }
 
-/// 构造全局操作栏，返回（主页，日志，退出）按钮。
-/// 顺序固定为主页 → 日志 → 弹性间隔 → 退出；主页 / 日志地址为空时禁用。
-fn build_action_bar(initial: &StatusView, config: &LauncherConfig) -> (Button, Button, Button) {
-    let mut quick = Pack::default().with_size(ROW_W, 32);
-    quick.set_type(PackType::Horizontal);
-    quick.set_spacing(6);
-    let mut but_home = Button::default()
-        .with_size(BUTTON_W, 32)
-        .with_label(label::HOME);
-    let mut but_logs = Button::default()
-        .with_size(BUTTON_W, 32)
-        .with_label(label::LOGS);
-    // 弹性间隔：占据主页、日志与退出之间的剩余宽度，使退出靠右。
-    let spacer_w = ROW_W - BUTTON_W * 3 - 6 * 3;
-    let _spacer = Frame::default().with_size(spacer_w, 32);
-    let but_quit = Button::default()
-        .with_size(BUTTON_W, 32)
-        .with_label(label::QUIT);
-    quick.end();
-    if initial.home_url.is_empty() {
-        but_home.deactivate();
+/// 构造程序区容器与固定数量的行（不足的程序位由 ticker 隐藏）。
+fn build_program_area(config: &LauncherConfig, row_count: usize) -> (Pack, Vec<ProgramRow>) {
+    let mut area = Pack::default()
+        .with_size(ROW_W, 300)
+        .with_pos(CONTENT_X, CONTENT_TOP);
+    area.set_type(PackType::Vertical);
+    area.set_spacing(SECTION_GAP);
+    let mut rows = Vec::with_capacity(row_count);
+    for _ in 0..row_count {
+        rows.push(program_row(&config.on_action));
     }
-    if config.log_dir.as_os_str().is_empty() {
-        but_logs.deactivate();
-    }
-    (but_home, but_logs, but_quit)
+    area.end();
+    (area, rows)
 }
 
 /// 运行启动器窗口，返回退出原因文本。
@@ -498,44 +605,54 @@ pub fn run(config: &LauncherConfig) -> String {
         initial.programs.len().max(2)
     };
 
-    let mut body = Pack::default().with_size(ROW_W, 300).with_pos(20, 20);
-    body.set_spacing(8);
-    let mut rows = Vec::with_capacity(row_count);
-    for _ in 0..row_count {
-        rows.push(program_row(&config.on_action));
-    }
+    // 程序区：占据底部固定分区之上的剩余空间（贴底布局由 layout_bottom 完成）。
+    let (mut program_area, mut rows) = build_program_area(config, row_count);
 
     // 信息区（按需）：v1.4 只有补充信息一行，普通文本框可选中复制；主页地址不再渲染。
     let (mut detail_row, detail_out) = info_row("补充信息", "");
-    if initial.detail.is_empty() {
-        detail_row.hide();
-    }
-    let info = InfoArea {
+    let info_visible = !initial.detail.is_empty();
+    set_row_visible(&mut detail_row, info_visible);
+    let mut info = InfoArea {
         detail_row,
         detail: detail_out,
+        last_visible: Some(info_visible),
     };
 
-    // 全局操作栏：主页 → 日志 → 弹性间隔 → 退出（退出靠右）。
-    let (but_home, but_logs, but_quit) = build_action_bar(&initial, config);
-    // 保留一份按钮引用交给 ticker，用于按内容变化动态更新启用态（v1.2）。
-    let bar = ActionBarControls {
-        home: but_home.clone(),
-        logs: but_logs.clone(),
-        log_dir_enabled: logs_enabled(config.log_dir.as_os_str()),
-        home_last: None,
-        logs_last: None,
-    };
+    // 全局操作栏（v1.8）：主页/日志按当前值按需显示，隐藏不占位，退出靠右。
+    // 保存一份容器引用供首帧贴底；按钮引用由 ActionBarControls 交给 ticker 动态改可见性。
+    let bar = build_action_bar(
+        home_visible(&initial.home_url),
+        logs_visible(config.log_dir.as_os_str()),
+        &config.on_action,
+    );
+    let mut quick = bar.bar.clone();
 
     // 提示行（按需）：note 非空才显示，灰色小字。
-    let mut note = Frame::default().with_size(ROW_W, 26);
+    let mut note = Frame::default().with_size(ROW_W, NOTE_H);
     note.set_label_color(Color::from_rgb(110, 110, 110));
     note.set_label_size(11);
-    if config.note.is_empty() {
+    // UI 规范 v1.5：提示行与程序行、补充信息统一左对齐（FLTK 默认居中）。
+    note.set_align(Align::Inside | Align::Left);
+    // v1.7：点击提示行复制完整 note（与 Go 侧交互一致）。
+    note = bind_note_copy(note, &config.note);
+    let note_visible = !config.note.is_empty();
+    if note_visible {
+        note.show();
+    } else {
         note.hide();
     }
 
-    body.end();
     wind.end();
+
+    // 首帧前先贴底一次，避免全局栏/提示行在第一次 ticker（0.4s 后）前停留在中部。
+    layout_bottom(
+        &mut program_area,
+        &mut info.detail_row,
+        &mut quick,
+        &mut note,
+        info_visible,
+        note_visible,
+    );
     wind.make_resizable(false);
     wind.set_callback({
         let on_action = Arc::clone(&config.on_action);
@@ -547,20 +664,6 @@ pub fn run(config: &LauncherConfig) -> String {
         }
     });
 
-    bind_button(
-        but_home,
-        |_| Action::OpenHome,
-        Arc::new(Mutex::new(String::new())),
-        &config.on_action,
-    );
-    bind_button(
-        but_logs,
-        |_| Action::OpenLogs,
-        Arc::new(Mutex::new(String::new())),
-        &config.on_action,
-    );
-    bind_quit_button(but_quit, &config.on_action);
-
     // 首帧前同步一次，避免按钮在首个定时器触发前显示错误状态。
     if let Ok(view) = config.status.lock() {
         let entries = current_entries(&view);
@@ -569,7 +672,7 @@ pub fn run(config: &LauncherConfig) -> String {
         }
     }
 
-    let ticker = status_ticker(config, rows, info, note, bar);
+    let ticker = status_ticker(config, rows, program_area, info, note, bar, note_visible);
     arm_timer(ticker);
 
     wind.show();
@@ -589,62 +692,4 @@ fn arm_timer(ticker: Arc<Mutex<dyn FnMut() + Send>>) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn tone_colors_are_distinct_for_states() {
-        assert_ne!(tone_color(tone::OK), tone_color(tone::FAIL));
-        assert_ne!(tone_color(tone::WARN), tone_color(tone::IDLE));
-    }
-
-    #[test]
-    fn status_text_uses_high_contrast_tone_colors() {
-        // v1.5：状态文本按 tone 使用高对比深色，与圆点标准色区分。
-        assert_eq!(tone_text_color(tone::OK), Color::from_rgb(27, 94, 32));
-        assert_eq!(tone_text_color(tone::WARN), Color::from_rgb(230, 81, 0));
-        assert_eq!(tone_text_color(tone::FAIL), Color::from_rgb(176, 0, 32));
-        assert_eq!(tone_text_color(tone::IDLE), Color::from_rgb(97, 97, 97));
-        // 高对比深色与圆点标准色不同（ok/warn），保证文字可读。
-        assert_ne!(tone_text_color(tone::OK), tone_color(tone::OK));
-        assert_ne!(tone_text_color(tone::WARN), tone_color(tone::WARN));
-    }
-
-    #[test]
-    fn unchanged_text_is_not_rewritten() {
-        assert!(!text_changed("运行中", "运行中"));
-        assert!(text_changed("运行中", "失败"));
-        assert!(!text_changed("", ""));
-    }
-
-    #[test]
-    fn global_buttons_follow_address_presence() {
-        // v1.2：启用态由内容决定——空则禁用，非空则启用（且每次刷新可重新判定）。
-        assert!(!home_enabled(""));
-        assert!(home_enabled("http://127.0.0.1:4040"));
-        assert!(!logs_enabled(std::ffi::OsStr::new("")));
-        assert!(logs_enabled(std::ffi::OsStr::new("data")));
-    }
-
-    #[test]
-    fn tracked_input_only_writes_on_change() {
-        // v1.4：文本框只在内容变化时写回，避免清除用户的选中/复制内容。
-        let mut previous = String::from("运行中");
-        let mut changed = false;
-        let next = "运行中";
-        if text_changed(&previous, next) {
-            previous.clear();
-            previous.push_str(next);
-            changed = true;
-        }
-        assert!(!changed);
-        let next = "失败";
-        if text_changed(&previous, next) {
-            previous.clear();
-            previous.push_str(next);
-            changed = true;
-        }
-        assert!(changed);
-        assert_eq!(previous, "失败");
-    }
-}
+mod tests;

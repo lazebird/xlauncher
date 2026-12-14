@@ -1,6 +1,6 @@
 //! 启动器数据模型：窗口只读状态快照 + 按钮意图。
 //!
-//! 本模块实现 main 分支 `doc/CONTRACT.md` v1.2 的 Rust 侧契约；
+//! 本模块实现 main 分支 `doc/CONTRACT.md` v1.5 的 Rust 侧契约；
 //! 数据（状态键 + 展示文本）与 UI（FLTK 窗口）分离，视图层不执行业务。
 //!
 //! `programs` 是契约规范列表；旧的 backend/frontend 字段保留兼容，
@@ -9,7 +9,7 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-/// 统一中文文案（UI 规范 v1.2）。
+/// 统一中文文案（UI 规范 v1.5）。
 pub mod label {
     pub const START: &str = "启动";
     pub const STOP: &str = "停止";
