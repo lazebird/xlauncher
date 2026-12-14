@@ -83,6 +83,8 @@ impl Service {
 }
 
 /// 单个程序当前应显示的按钮组合（契约 2.4）。
+// 四个按钮的可见性是契约字段，保持扁平结构以与 Go 侧 Controls 一一对应。
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Controls {
     pub start: bool,
@@ -109,12 +111,6 @@ pub fn controls_for(key: &str, has_url: bool) -> Controls {
         },
         run_state::STOPPING => Controls {
             start: false,
-            stop: false,
-            restart: false,
-            open: has_url,
-        },
-        run_state::FAILED => Controls {
-            start: true,
             stop: false,
             restart: false,
             open: has_url,

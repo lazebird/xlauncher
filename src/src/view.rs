@@ -183,7 +183,7 @@ fn bind_button(
 ) {
     let cb = Arc::clone(on_action);
     button.set_callback(move |_| {
-        let value = id.lock().map(|v| v.clone()).unwrap_or_default();
+        let value = id.lock().map_or_else(|_| String::new(), |v| v.clone());
         cb(make_action(value));
     });
 }
@@ -203,10 +203,10 @@ fn program_row(on_action: &ActionCallback) -> ProgramRow {
     row.set_spacing(6);
 
     // 圆点放在固定宽度的 Group 内，避免被横向 Pack 拉伸成竖条。
-    let mut dot_holder = Group::default().with_size(20, 30);
+    let dot_holder = Group::default().with_size(20, 30);
     let mut dot = Frame::default().with_pos(4, 9).with_size(12, 12);
     dot.set_color(Color::from_rgb(158, 158, 158));
-    dot.set_box(FrameType::FlatBox);
+    dot.set_frame(FrameType::FlatBox);
     dot_holder.end();
 
     let id_label = Frame::default()
@@ -366,8 +366,7 @@ fn status_ticker(
     let tick = move || {
         let view = status
             .lock()
-            .map(|v| v.clone())
-            .unwrap_or_else(|_| StatusView::new());
+            .map_or_else(|_| StatusView::new(), |v| v.clone());
         let entries = current_entries(&view);
         for (row, entry) in rows.iter_mut().zip(entries.iter()) {
             row.apply(entry);
@@ -421,8 +420,7 @@ pub fn run(config: &LauncherConfig) -> String {
     let initial = config
         .status
         .lock()
-        .map(|v| v.clone())
-        .unwrap_or_else(|_| StatusView::new());
+        .map_or_else(|_| StatusView::new(), |v| v.clone());
     let row_count = if initial.programs.is_empty() {
         2
     } else {
