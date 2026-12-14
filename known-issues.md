@@ -497,3 +497,41 @@ sub, err := fs.ReadDir(src)      // 所有平台: ReadDir("dist/assets") → 正
 - OS 文件操作（`os.MkdirAll`、`os.WriteFile`）继续用 `filepath.Join`（OS 原生分隔符）
 
 **影响文件**: 任何递归遍历 `embed.FS` 的代码（如 `xgame-desktop/main.go` 的 `extractFromFS`）
+
+---
+
+## 19. Manager.Start(): 重复调用对已关闭的 m.done 执行 close 导致 launcher 进程 panic 退出 (Critical)
+
+**症状**: 托管子进程（如 backend）启动失败后（进程秒退 + 健康检查失败），
+GUI 点击「启动」按钮再次调用 `Start()` 时，整个 launcher 进程 panic 退出，
+所有子进程被连带杀掉。
+
+**根因**: `Start()` 的三个失败路径都会 `close(m.done)`，但 `NewManager` 创建
+的 done channel 只 close 一次即失效。上一次生命周期失败/退出后 done 已关闭，
+下次 `Start()` 走失败路径时再次 `close(m.done)` 触发
+`panic: close of closed channel`；即使走成功路径，旧 goroutine 的
+`defer close(m.done)` 也会 panic。
+
+```go
+// ❌ 旧代码 — 假设 m.done 始终未关闭
+if err := runHealthCheck(ctx, m.cfg, m.logger); err != nil {
+    ...
+    m.mu.Lock()
+    close(m.done)  // 上次生命周期已 close → panic 整个进程
+    m.mu.Unlock()
+}
+```
+
+**修复**:
+1. `NewManager` 初始状态改为 `StatusStopped`（尚未启动，语义正确）。
+2. `Start()` 顶部先校验状态：非 stopped 拒绝重入（防并发重入）；
+   随后 `resetLifecycle()` 重建 `done`/`cancel`/`proc`（旧 done 泄漏是
+   有意的，避免 close 已关闭 channel）。
+3. `waitExit`/`Stop`/`Wait` 改为锁内取快照再操作，避免读到被重建的 channel。
+4. `Stop()` 在从未启动（cancel==nil && proc==nil）时直接返回 nil。
+5. `Restart()` 简化为 `Stop() → Start()`（Stop 幂等，无需预判）。
+
+**回归测试**: `lib/process/manager_test.go` 的 `TestStartAfterProcessExited`
+—— 连续两次 `Start` 必须不 panic 不挂起，且 `Stop` 幂等。
+
+**影响文件**: `src/lib/process/manager.go`
