@@ -131,6 +131,21 @@ func ToneColor(tone string) color.NRGBA {
 	}
 }
 
+// ToneTextColor 返回色调键对应的「状态文字色」（UI 规范 v1.5）。
+// 与 ToneColor（圆点标准色）不同，这里用高对比深色，确保在浅色行背景上清晰可读。
+func ToneTextColor(tone string) color.NRGBA {
+	switch tone {
+	case ToneOK:
+		return color.NRGBA{R: 27, G: 94, B: 32, A: 255} // #1B5E20
+	case ToneWarn:
+		return color.NRGBA{R: 230, G: 81, B: 0, A: 255} // #E65100
+	case ToneFail:
+		return color.NRGBA{R: 176, G: 0, B: 32, A: 255} // #B00020
+	default:
+		return color.NRGBA{R: 97, G: 97, B: 97, A: 255} // #616161
+	}
+}
+
 // ResolveState 把旧 Status 字段或未知值归一为契约状态键。
 func ResolveState(status string) string {
 	switch status {

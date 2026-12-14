@@ -1,9 +1,12 @@
 package gui
 
 import (
+	"image/color"
 	"testing"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/theme"
+	"fyne.io/fyne/v2/widget"
 )
 
 func TestControlsFollowContract(t *testing.T) {
@@ -125,5 +128,89 @@ func TestInfoRowIsPlainEntry(t *testing.T) {
 	value.TypedRune('x') // 普通 Entry 可编辑，不被拦截
 	if got := value.Text; got != "xhello" && got != "hellox" {
 		t.Errorf("plain entry text = %q, want editable text containing x", got)
+	}
+}
+
+func TestToneTextColorMatchesSpecV15(t *testing.T) {
+	// v1.5：状态文字色为高对比深色，与圆点标准色不同（idle/fail 除外）。
+	cases := map[string]color.NRGBA{
+		ToneOK:   {R: 27, G: 94, B: 32, A: 255},
+		ToneWarn: {R: 230, G: 81, B: 0, A: 255},
+		ToneFail: {R: 176, G: 0, B: 32, A: 255},
+		ToneIdle: {R: 97, G: 97, B: 97, A: 255},
+	}
+	for tone, want := range cases {
+		if got := ToneTextColor(tone); got != want {
+			t.Errorf("ToneTextColor(%q) = %+v, want %+v", tone, got, want)
+		}
+	}
+	if ToneTextColor(ToneOK) == ToneColor(ToneOK) {
+		t.Error("status text color must differ from dot color for ok tone")
+	}
+}
+
+func TestPlainFieldThemeStripsInputChrome(t *testing.T) {
+	// v1.5：文本框去输入框边框/底色，前景色可被状态色覆盖。
+	th := newPlainFieldTheme(ToneTextColor(ToneFail))
+	if c := th.Color(theme.ColorNameInputBackground, theme.VariantLight); c != color.Transparent {
+		t.Errorf("input background = %v, want transparent", c)
+	}
+	if c := th.Color(theme.ColorNameInputBorder, theme.VariantLight); c != color.Transparent {
+		t.Errorf("input border = %v, want transparent", c)
+	}
+	if c := th.Color(theme.ColorNameForeground, theme.VariantLight); c != (color.NRGBA{R: 176, G: 0, B: 32, A: 255}) {
+		t.Errorf("foreground = %v, want tone fail text color", c)
+	}
+	// nil 前景色沿用父主题。
+	plain := newPlainFieldTheme(nil)
+	if plain.Color(theme.ColorNameForeground, theme.VariantLight) == color.Transparent {
+		t.Error("nil fg should inherit parent foreground")
+	}
+}
+
+func TestStatusTextColorFollowsState(t *testing.T) {
+	// v1.5：状态切换时状态文字色（labelTheme.fg）随 tone 同步更新。
+	card := newProgramCard(ProgramStatus{ID: "svc", State: StateRunning}, Config{})
+	if card.labelTheme.fg != (color.NRGBA{R: 27, G: 94, B: 32, A: 255}) {
+		t.Errorf("running text color = %v, want #1B5E20", card.labelTheme.fg)
+	}
+	card.update(ProgramStatus{ID: "svc", State: StateFailed})
+	if card.labelTheme.fg != (color.NRGBA{R: 176, G: 0, B: 32, A: 255}) {
+		t.Errorf("failed text color = %v, want #B00020", card.labelTheme.fg)
+	}
+}
+
+func TestButtonGroupWidthFitsGrid(t *testing.T) {
+	// v1.5：按钮 68px + 间隔 6px；任一状态最多 3 个按钮（running），
+	// 3×68 + 2×6 = 216 <= 266，不会撑破按钮组栅格或截断「打开」。
+	maxButtons := 3
+	need := float32(maxButtons)*btnW + float32(maxButtons-1)*btnGap
+	if need > btnGroupW {
+		t.Errorf("button group needs %vpx > %vpx", need, btnGroupW)
+	}
+	for _, state := range []string{StateStarting, StateRunning, StateStopping, StateStopped, StateFailed} {
+		c := ControlsFor(state, true)
+		n := 0
+		for _, v := range []bool{c.Start, c.Stop, c.Restart, c.Open} {
+			if v {
+				n++
+			}
+		}
+		if n > maxButtons {
+			t.Errorf("state %s shows %d buttons, want <= %d", state, n, maxButtons)
+		}
+	}
+}
+
+func TestButtonsAreStandardNotPlainText(t *testing.T) {
+	// v1.5：程序行按钮为标准按钮外观（带主题图标 + HighImportance 底色）。
+	card := newProgramCard(ProgramStatus{ID: "svc", State: StateRunning, URL: "http://x"}, Config{})
+	for _, b := range []*widget.Button{card.start, card.stop, card.restart, card.open} {
+		if b.Icon == nil {
+			t.Error("program button missing icon (plain text style)")
+		}
+		if b.Importance != widget.HighImportance {
+			t.Errorf("button importance = %v, want HighImportance (visible background)", b.Importance)
+		}
 	}
 }
