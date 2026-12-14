@@ -86,15 +86,6 @@ fn unchanged_text_is_not_rewritten() {
 }
 
 #[test]
-fn global_buttons_follow_address_presence() {
-    // v1.2：启用态由内容决定——空则禁用，非空则启用（且每次刷新可重新判定）。
-    assert!(!home_enabled(""));
-    assert!(home_enabled("http://127.0.0.1:4040"));
-    assert!(!logs_enabled(std::ffi::OsStr::new("")));
-    assert!(logs_enabled(std::ffi::OsStr::new("data")));
-}
-
-#[test]
 fn tracked_input_only_writes_on_change() {
     // v1.4：文本框只在内容变化时写回，避免清除用户的选中/复制内容。
     let mut previous = String::from("运行中");

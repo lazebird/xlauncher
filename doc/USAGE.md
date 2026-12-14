@@ -1,7 +1,7 @@
 # xlauncher 统一使用说明
 
-`main` 分支同时提供 Go 与 Rust 两套实现，共同遵循 [接口契约 v1.5](CONTRACT.md) 与
-[UI 规范 v1.5](UI_SPEC.md)。本文给出选择指引与参数对照；语言细节见：
+`main` 分支同时提供 Go 与 Rust 两套实现，共同遵循 [接口契约 v1.6](CONTRACT.md) 与
+[UI 规范 v1.8](UI_SPEC.md)。本文给出选择指引与参数对照；语言细节见：
 
 - [Go 使用说明](USAGE-go.md)
 - [Rust 使用说明](USAGE-rust.md)
@@ -23,10 +23,10 @@
 | 契约参数 | Go 字段 | Rust 字段 | 备注 |
 | --- | --- | --- | --- |
 | title | `Config.Title` / `LauncherConfig.WindowTitle` | `LauncherConfig.title` | 为空默认 `xlauncher` |
-| homepage | `Config.Homepage` / `LauncherConfig.HomePageURL` | `StatusView.home_url` | 空时主页按钮禁用；v1.4 起不渲染地址行 |
+| homepage | `Config.Homepage` / `LauncherConfig.HomePageURL` | `StatusView.home_url` | 空时主页按钮隐藏且不占位；v1.4 起不渲染地址行 |
 | detail | `Config.Detail` / `LauncherConfig.Detail` | `StatusView.detail` | 窗口级全局唯一，非空在信息区显示 |
 | note | `Config.Note` / `LauncherConfig.Note` | `LauncherConfig.note` | 非空在末行显示（灰色 11px） |
-| log_dir | `Config.LogDir` / `LauncherConfig.LogDir` | `LauncherConfig.log_dir` | 空时日志按钮禁用 |
+| log_dir | `Config.LogDir` / `LauncherConfig.LogDir` | `LauncherConfig.log_dir` | 空时日志按钮隐藏且不占位 |
 | icon | `Config.IconPath`（文件路径） | `LauncherConfig.icon: Option<Vec<u8>>`（PNG 字节） | 库不内嵌图标 |
 | statuses | `Config.Status() []ProgramStatus` | `LauncherConfig.status: Arc<Mutex<StatusView>>` | Go 拉取 / Rust 共享快照 |
 | on_action | `Config.OnAction func(Action)` | `LauncherConfig.on_action` | 统一单回调 |
@@ -34,7 +34,7 @@
 `ProgramView` 字段：`id / cmd / state / text / tone / url / detail`（`detail` 自 v1.2 弃用）。
 状态键 `starting / running / stopping / stopped / failed`；色调键 `ok / warn / fail / idle`。
 
-## v1.5 视觉约定（含 v1.6 / v1.7 呈现调整）
+## v1.5 视觉约定（含 v1.6 / v1.7 呈现调整与 v1.8 按需显示）
 
 - 状态文本按色调键着色（圆点色与文字色两套映射，均为高对比深色），命令行与补充信息保持正常前景色。
 - **v1.6**：命令行、状态文本与补充信息改为**无框纯文本**（Go 用 LowImportance Button，
@@ -47,6 +47,9 @@
 - **v1.7**：两端路径/状态/补充信息/提示行点击即复制完整值，并有界面内「已复制 ✓」短暂提示
   （Go 另发系统通知；Rust 文本框仍可选中 + Ctrl+C）。Rust 按钮图标与文案水平并排、
   程序区按钮右对齐、提示行左对齐且支持左键点击复制。
+- **v1.8**：全部值驱动元素按需显示——程序行「打开」按 `url`、全局「主页」按 `homepage`/`home_url`、
+  「日志」按 `log_dir`、信息区按 `detail`、提示行按 `note`；未设置对应值时完全隐藏、不占位，
+  且每次刷新重新判定（隐藏后退出仍靠右）。
 
 ## 样例：同一份逻辑，Go / Rust 双版本
 

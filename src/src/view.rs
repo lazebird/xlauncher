@@ -1,7 +1,7 @@
 //! FLTK 启动器窗口：渲染程序状态快照并转发按钮意图，不执行业务。
 //!
-//! UI 文案、状态语义、配色与按钮规则遵循 main 分支 `doc/UI_SPEC.md` v1.5；
-//! 数据契约见 `doc/CONTRACT.md` v1.5。`programs` 为空时回退到旧 backend/frontend 字段。
+//! UI 文案、状态语义、配色与按钮规则遵循 main 分支 `doc/UI_SPEC.md` v1.8；
+//! 数据契约见 `doc/CONTRACT.md` v1.6。`programs` 为空时回退到旧 backend/frontend 字段。
 
 use std::sync::{Arc, Mutex};
 
@@ -17,18 +17,19 @@ use fltk::{
     window::Window,
 };
 
+use crate::action_bar::{build_action_bar, home_visible, logs_visible, ActionBarControls};
 use crate::icons;
 use crate::model::{controls_for, label, resolve_state, tone, Action, LauncherConfig, StatusView};
 use crate::note::bind_note_copy;
 
 const POLL_SECS: f64 = 0.4;
 const ROW_BG: Color = Color::from_rgb(248, 248, 248);
-const ROW_W: i32 = 600;
+pub(crate) const ROW_W: i32 = 600;
 const LABEL_W: i32 = 92;
 const CMD_W: i32 = 110;
-const BUTTON_W: i32 = 62;
+pub(crate) const BUTTON_W: i32 = 62;
 const BUTTON_H: i32 = 26;
-const BUTTON_GAP: i32 = 6;
+pub(crate) const BUTTON_GAP: i32 = 6;
 const BUTTON_GROUP_W: i32 = BUTTON_W * 4 + BUTTON_GAP * 3;
 
 // 底部固定分区（UI 规范 v1.5）：窗口 640×400，左右边距 20。
@@ -36,7 +37,7 @@ const CONTENT_X: i32 = 20;
 const CONTENT_TOP: i32 = 20;
 const CONTENT_BOTTOM: i32 = 380;
 const INFO_H: i32 = 26;
-const BAR_H: i32 = 32;
+pub(crate) const BAR_H: i32 = 32;
 const NOTE_H: i32 = 26;
 const SECTION_GAP: i32 = 8;
 
@@ -94,7 +95,7 @@ fn info_row(label_text: &str, initial: &str) -> (Pack, Input) {
     (row, value)
 }
 
-type ActionCallback = Arc<dyn Fn(Action) + Send + Sync>;
+pub(crate) type ActionCallback = Arc<dyn Fn(Action) + Send + Sync>;
 
 #[derive(Clone, Copy)]
 struct ProgramEntry<'a> {
@@ -189,7 +190,7 @@ struct ProgramRow {
     row_shown: Option<bool>,
 }
 
-fn bind_button(
+pub(crate) fn bind_button(
     mut button: Button,
     make_action: fn(String) -> Action,
     id: Arc<Mutex<String>>,
@@ -202,7 +203,7 @@ fn bind_button(
     });
 }
 
-fn bind_quit_button(mut button: Button, on_action: &ActionCallback) {
+pub(crate) fn bind_quit_button(mut button: Button, on_action: &ActionCallback) {
     let cb = Arc::clone(on_action);
     button.set_callback(move |_| {
         cb(Action::Quit);
@@ -213,7 +214,7 @@ fn bind_quit_button(mut button: Button, on_action: &ActionCallback) {
 /// 给按钮附加与 Go/Fyne 同款 SVG 图标（UI 规范 v1.5：两端按钮均带图标）。
 /// `ImageNextToText` 让图标与文案水平并排，避免 FLTK 默认的「图标在上、文案在下」
 /// 把 26px 高的按钮撑成两行。
-fn with_icon(mut button: Button, image: Option<SvgImage>) -> Button {
+pub(crate) fn with_icon(mut button: Button, image: Option<SvgImage>) -> Button {
     if let Some(image) = image {
         button.set_image(Some(image));
         button.set_align(Align::Inside | Align::Center | Align::ImageNextToText);
@@ -497,46 +498,7 @@ fn layout_bottom(
     program_area.set_size(ROW_W, layout.program_h.max(INFO_H));
 }
 
-/// 全局按钮的动态启用态控制（UI 规范 v1.2：每次刷新重新判定）。
-/// Button 的 clone 共享同一底层控件，故可把副本交给 ticker 控制启用态。
-struct ActionBarControls {
-    home: Button,
-    logs: Button,
-    action_bar: Pack,
-    log_dir_enabled: bool,
-    home_last: Option<bool>,
-    logs_last: Option<bool>,
-}
-
-/// 全局按钮启用态的纯判定（UI 规范 v1.2）：地址内容非空即启用。
-fn home_enabled(home_url: &str) -> bool {
-    !home_url.is_empty()
-}
-
-fn logs_enabled(log_dir: &std::ffi::OsStr) -> bool {
-    !log_dir.is_empty()
-}
-
-impl ActionBarControls {
-    fn apply(&mut self, home_enabled: bool) {
-        set_enabled_tracked(&mut self.home, home_enabled, &mut self.home_last);
-        set_enabled_tracked(&mut self.logs, self.log_dir_enabled, &mut self.logs_last);
-    }
-}
-
-/// 只在启用态变化时调用 activate/deactivate，避免无谓重绘。
-fn set_enabled_tracked(button: &mut Button, enabled: bool, last: &mut Option<bool>) {
-    if *last != Some(enabled) {
-        if enabled {
-            button.activate();
-        } else {
-            button.deactivate();
-        }
-        *last = Some(enabled);
-    }
-}
-
-/// 构造定时刷新回调：只更新展示、按钮可见性与全局按钮启用态，不触碰业务状态。
+/// 构造定时刷新回调：只更新展示、程序按钮可见性与全局按钮可见性，不触碰业务状态。
 fn status_ticker(
     config: &LauncherConfig,
     rows: Vec<ProgramRow>,
@@ -574,7 +536,7 @@ fn status_ticker(
             layout_bottom(
                 &mut program_area,
                 &mut info.detail_row,
-                &mut bar.action_bar,
+                &mut bar.bar,
                 &mut note,
                 info_visible,
                 note_visible,
@@ -583,9 +545,9 @@ fn status_ticker(
         }
         update_input_tracked(&mut info.detail, &mut last_detail, &view.detail);
 
-        // 全局按钮启用态：每次刷新按当前地址内容重新判定（v1.2）。
-        // 主页地址由空变非空时自动启用，日志目录同理。
-        bar.apply(home_enabled(&view.home_url));
+        // v1.8：全局主页/日志按钮每次刷新按当前值重新判定可见性，
+        // 地址由空变非空后自动显示，隐藏时收缩 spacer 让退出保持靠右。
+        bar.apply(home_visible(&view.home_url));
     };
     Arc::new(Mutex::new(tick))
 }
@@ -597,46 +559,6 @@ fn update_input_tracked(widget: &mut Input, previous: &mut String, next: &str) {
         previous.clear();
         previous.push_str(next);
     }
-}
-
-/// 构造全局操作栏，返回（容器，主页，日志，退出）。
-/// 顺序固定为主页 → 日志 → 弹性间隔 → 退出；主页 / 日志地址为空时禁用。
-fn build_action_bar(
-    initial: &StatusView,
-    config: &LauncherConfig,
-) -> (Pack, Button, Button, Button) {
-    let mut quick = Pack::default().with_size(ROW_W, 32);
-    quick.set_type(PackType::Horizontal);
-    quick.set_spacing(6);
-    let mut but_home = with_icon(
-        Button::default()
-            .with_size(BUTTON_W, BAR_H)
-            .with_label(label::HOME),
-        icons::home(),
-    );
-    let mut but_logs = with_icon(
-        Button::default()
-            .with_size(BUTTON_W, BAR_H)
-            .with_label(label::LOGS),
-        icons::logs(),
-    );
-    // 弹性间隔：占据主页、日志与退出之间的剩余宽度，使退出靠右。
-    let spacer_w = ROW_W - BUTTON_W * 3 - 6 * 3;
-    let _spacer = Frame::default().with_size(spacer_w, BAR_H);
-    let but_quit = with_icon(
-        Button::default()
-            .with_size(BUTTON_W, BAR_H)
-            .with_label(label::QUIT),
-        icons::quit(),
-    );
-    quick.end();
-    if initial.home_url.is_empty() {
-        but_home.deactivate();
-    }
-    if config.log_dir.as_os_str().is_empty() {
-        but_logs.deactivate();
-    }
-    (quick, but_home, but_logs, but_quit)
 }
 
 /// 构造程序区容器与固定数量的行（不足的程序位由 ticker 隐藏）。
@@ -695,17 +617,14 @@ pub fn run(config: &LauncherConfig) -> String {
         last_visible: Some(info_visible),
     };
 
-    // 全局操作栏：主页 → 日志 → 弹性间隔 → 退出（退出靠右）。
-    let (mut quick, but_home, but_logs, but_quit) = build_action_bar(&initial, config);
-    // 保留一份按钮引用交给 ticker，用于按内容变化动态更新启用态（v1.2）。
-    let bar = ActionBarControls {
-        home: but_home.clone(),
-        logs: but_logs.clone(),
-        action_bar: quick.clone(),
-        log_dir_enabled: logs_enabled(config.log_dir.as_os_str()),
-        home_last: None,
-        logs_last: None,
-    };
+    // 全局操作栏（v1.8）：主页/日志按当前值按需显示，隐藏不占位，退出靠右。
+    // 保存一份容器引用供首帧贴底；按钮引用由 ActionBarControls 交给 ticker 动态改可见性。
+    let bar = build_action_bar(
+        home_visible(&initial.home_url),
+        logs_visible(config.log_dir.as_os_str()),
+        &config.on_action,
+    );
+    let mut quick = bar.bar.clone();
 
     // 提示行（按需）：note 非空才显示，灰色小字。
     let mut note = Frame::default().with_size(ROW_W, NOTE_H);
@@ -743,20 +662,6 @@ pub fn run(config: &LauncherConfig) -> String {
             }
         }
     });
-
-    bind_button(
-        but_home,
-        |_| Action::OpenHome,
-        Arc::new(Mutex::new(String::new())),
-        &config.on_action,
-    );
-    bind_button(
-        but_logs,
-        |_| Action::OpenLogs,
-        Arc::new(Mutex::new(String::new())),
-        &config.on_action,
-    );
-    bind_quit_button(but_quit, &config.on_action);
 
     // 首帧前同步一次，避免按钮在首个定时器触发前显示错误状态。
     if let Ok(view) = config.status.lock() {

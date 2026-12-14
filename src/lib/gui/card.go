@@ -312,15 +312,6 @@ func (c *programCard) applyControls(controls Controls) {
 	c.buttons.Refresh()
 }
 
-// setEnabled 仅用于全局按钮（主页/日志）的可用性控制。
-func setEnabled(button *widget.Button, enabled bool) {
-	if enabled {
-		button.Enable()
-	} else {
-		button.Disable()
-	}
-}
-
 // newInfoRow 创建信息区的一行：左侧标签 + 右侧无框纯文本（点击复制）。
 func newInfoRow(name string, initial string) (*widget.Button, fyne.CanvasObject) {
 	key := widget.NewLabel(name)

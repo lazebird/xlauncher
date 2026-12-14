@@ -191,6 +191,31 @@ func TestStatusTextColorFollowsState(t *testing.T) {
 	}
 }
 
+func TestOpenButtonRequiresURL(t *testing.T) {
+	// v1.8：按需显示策略覆盖程序行「打开」——URL 为空时不加入按钮组，设置后自动显示。
+	// 程序行按钮是从容器移除（不是 Hide），因此检查按钮组里的单元格引用。
+	shown := func(card *programCard) bool {
+		for _, obj := range card.buttons.Objects {
+			if obj == card.cells[3] {
+				return true
+			}
+		}
+		return false
+	}
+	card := newProgramCard(ProgramStatus{ID: "svc", State: StateRunning}, Config{})
+	if shown(card) {
+		t.Error("URL 为空时「打开」按钮应隐藏")
+	}
+	card.update(ProgramStatus{ID: "svc", State: StateRunning, URL: "http://127.0.0.1:4040"})
+	if !shown(card) {
+		t.Error("URL 非空时「打开」按钮应显示")
+	}
+	card.update(ProgramStatus{ID: "svc", State: StateRunning})
+	if shown(card) {
+		t.Error("URL 被清空后「打开」按钮应重新隐藏")
+	}
+}
+
 func TestButtonsAreStandardNotPlainText(t *testing.T) {
 	// v1.5：程序行按钮为标准按钮外观（带主题图标 + HighImportance 底色）。
 	card := newProgramCard(ProgramStatus{ID: "svc", State: StateRunning, URL: "http://x"}, Config{})

@@ -1,6 +1,6 @@
 # Go 实现接口使用说明
 
-> 本实现以 `main` 分支的 [接口契约 v1.5](CONTRACT.md) 与 [UI 规范 v1.5](UI_SPEC.md) 为基础。
+> 本实现以 `main` 分支的 [接口契约 v1.6](CONTRACT.md) 与 [UI 规范 v1.8](UI_SPEC.md) 为基础。
 > 两份文档随本分支一同保留，便于离线查阅；**规范冲突时以 main 分支为准**。
 > 本文只描述 Go 特有的参数、API 与构建方式。
 
@@ -83,10 +83,10 @@ err := gui.Run(gui.Config{
 | 契约参数 | Go 字段 | 备注 |
 | --- | --- | --- |
 | title | `Config.Title` / `LauncherConfig.WindowTitle` | 为空默认 `xlauncher` |
-| homepage | `Config.Homepage` / `LauncherConfig.HomePageURL` | 为空时主页按钮禁用；非空时在信息区显示；启用态随内容变化动态同步 |
+| homepage | `Config.Homepage` / `LauncherConfig.HomePageURL` | 为空时主页按钮隐藏且不占位；不在信息区显示；可见性随内容变化动态同步 |
 | detail | `Config.Detail` / `LauncherConfig.Detail` | 窗口级全局唯一，非空时在信息区显示，为空则整行不占位；不逐程序展示 |
 | note | `Config.Note` / `LauncherConfig.Note` | 非空时在末行显示（rgb(110,110,110)/11px），为空则不创建该行 |
-| log_dir | `Config.LogDir` / `LauncherConfig.LogDir` | 为空时日志按钮禁用；非空时启用 |
+| log_dir | `Config.LogDir` / `LauncherConfig.LogDir` | 为空时日志按钮隐藏且不占位；非空时显示 |
 | icon | `Config.IconPath` / `LauncherConfig.IconPath` | Go 传文件路径；Rust 传 PNG 字节 |
 | statuses | `Config.Status() []ProgramStatus` | Go 用拉取函数；Rust 用 `Arc<Mutex<StatusView>>` |
 | on_action | `Config.OnAction func(Action)` | 统一为单回调 |
@@ -95,8 +95,8 @@ err := gui.Run(gui.Config{
 补充信息统一由**窗口级**的 `Config.Detail` 提供（信息区只显示一条，不逐程序展示），`ProgramStatus.Detail` 不参与渲染。
 新代码应使用 `State`。`OnStop` / `OnRestart` / `OnOpen` 仅在 `OnAction` 为空时生效。
 
-布局遵循 UI 规范 v1.5：固定分区只有程序区与全局栏；信息区（补充信息）与提示行按内容存在与否占位，
-不再有固定的主页地址行与汇总行。
+布局遵循 UI 规范 v1.8：固定分区只有程序区与全局栏的「退出」；程序行「打开」、全局「主页」「日志」、
+信息区（补充信息）与提示行均按对应值是否存在显示，不占位；不再有固定的主页地址行与汇总行。
 
 ## 4. Go 特有能力
 

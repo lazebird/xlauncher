@@ -1,6 +1,6 @@
 # xlauncher Rust 实现说明
 
-> 规范来源：本实现以 `main` 分支的 [接口契约 v1.5](CONTRACT.md) 与 [UI 规范 v1.5](UI_SPEC.md) 为基础。
+> 规范来源：本实现以 `main` 分支的 [接口契约 v1.6](CONTRACT.md) 与 [UI 规范 v1.8](UI_SPEC.md) 为基础。
 > 语言特有的使用方式见 [USAGE-rust.md](USAGE-rust.md)；规范冲突时以 main 分支为准。
 
 ## 定位
