@@ -79,8 +79,8 @@ type GUI struct {
 	homeBtn *widget.Button
 	logBtn  *widget.Button
 
-	// v1.4：信息区只有补充信息一行（普通文本框）；主页地址行已删除。
-	detailEntry *widget.Entry
+	// v1.6：信息区只有补充信息一行（无框纯文本按钮）；主页地址行已删除。
+	detailEntry *widget.Button
 	detailRow   fyne.CanvasObject
 	infoArea    *fyne.Container
 	noteLabel   *canvas.Text
@@ -125,9 +125,9 @@ func Run(cfg Config) error {
 		}
 	}
 
-	// 信息区（按需）：v1.4 只有补充信息一行，普通文本框可选中复制。
+	// 信息区（按需）：v1.6 只有补充信息一行，无框纯文本、点击复制。
 	// 初始为空容器；refresh 只在内容非空时加入行，避免空内容时占位。
-	detailValue, detailRow := newInfoRow("补充信息")
+	detailValue, detailRow := newInfoRow("补充信息", "")
 	g.detailEntry = detailValue
 	g.detailRow = detailRow
 	g.infoArea = container.NewVBox()

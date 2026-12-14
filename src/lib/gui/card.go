@@ -25,6 +25,7 @@ const (
 	noteGrayShade         = 110
 	noteFontSize  float32 = 11
 	statusColW    float32 = 600 - 20 - 92 - 110 - 266
+	cmdMaxRunes           = 14 // 110px 列宽内可容纳的命令行字符数（等宽字体）
 )
 
 // UI 规范 v1.3：提示行显式 rgb(110,110,110) / 11px，不依赖主题默认值。
@@ -44,6 +45,21 @@ type plainFieldTheme struct {
 	fg     color.Color // nil 表示沿用父主题前景色（命令行/补充信息）
 }
 
+// clipRunes 按字符数截断并加省略号，避免纯文本按钮的长内容溢出到相邻列。
+func clipRunes(s string, max int) string {
+	runes := []rune(s)
+	if len(runes) <= max {
+		return s
+	}
+	return string(runes[:max-1]) + "…"
+}
+
+// normalTextColor 是命令行/补充信息的固定前景色。不跟随系统明暗主题，
+// 避免暗色主题下白色文字落在浅色行背景上不可见（UI 规范：正常字体色）。
+func normalTextColor() color.Color {
+	return color.NRGBA{R: 33, G: 33, B: 33, A: 255}
+}
+
 func newPlainFieldTheme(fg color.Color) *plainFieldTheme {
 	parent := fyne.CurrentApp().Settings().Theme()
 	if parent == nil {
@@ -54,7 +70,11 @@ func newPlainFieldTheme(fg color.Color) *plainFieldTheme {
 
 func (t *plainFieldTheme) Color(n fyne.ThemeColorName, v fyne.ThemeVariant) color.Color {
 	switch n {
+	// InputBackground/InputBorder 是常规边框；Primary 是聚焦时的边框色，
+	// Error 是校验态边框色。四者全部透明，确保任何交互态都不出现输入框轮廓。
 	case theme.ColorNameInputBackground, theme.ColorNameInputBorder:
+		return color.NRGBA{R: rowBgShade, G: rowBgShade, B: rowBgShade, A: 255}
+	case theme.ColorNamePrimary, theme.ColorNameError:
 		return color.Transparent
 	case theme.ColorNameForeground:
 		if t.fg != nil {
@@ -65,23 +85,30 @@ func (t *plainFieldTheme) Color(n fyne.ThemeColorName, v fyne.ThemeVariant) colo
 }
 func (t *plainFieldTheme) Font(s fyne.TextStyle) fyne.Resource     { return t.parent.Font(s) }
 func (t *plainFieldTheme) Icon(n fyne.ThemeIconName) fyne.Resource { return t.parent.Icon(n) }
-func (t *plainFieldTheme) Size(n fyne.ThemeSizeName) float32       { return t.parent.Size(n) }
 
-// plainField 把 Entry 包进 ThemeOverride：去输入框框感，可选按 fg 着色。
-func plainField(e *widget.Entry, fg color.Color) fyne.CanvasObject {
-	return container.NewThemeOverride(e, newPlainFieldTheme(fg))
+// Size 把 InputBorder 归零。Fyne 的 Entry 仍会按该尺寸绘制 1px 边框并预留文本
+// inset：仅把边框色设为透明在聚焦/校验态会被 Primary/Error 覆盖，且残留内边距
+// 让文本看起来像在框内。归零后边框不可见、文本贴合行背景，仍是可选中复制的
+// 普通 Entry（UI 规范 v1.5「纯文本观感」）。
+func (t *plainFieldTheme) Size(n fyne.ThemeSizeName) float32 {
+	if n == theme.SizeNameInputBorder {
+		return 0
+	}
+	return t.parent.Size(n)
 }
 
 type programCard struct {
 	prog   ProgramStatus
 	widget fyne.CanvasObject
 	dot    *canvas.Circle
-	// v1.5：状态文本、命令行均为普通 widget.Entry（可选中、Ctrl+C 复制、
-	// 单行超长时内建鼠标水平滚动/拖动查看完整内容）。外层 ThemeOverride
-	// 去掉输入框底色/边框（纯文本观感），并给状态文本按 tone 着色。
-	label      *widget.Entry
+	// v1.6：状态文本、命令行改用 LowImportance Button——Fyne 的 Entry 无论
+	// 如何覆盖主题都会残留输入框下划线；LowImportance Button 是无框纯文本
+	// 外观，点击即把整行文本放入剪贴板，仍满足复制诉求。状态色由 ThemeOverride
+	// 的 Foreground 覆盖实现。
+	label      *widget.Button
 	labelTheme *plainFieldTheme
-	cmd        *widget.Entry
+	cmd        *widget.Button
+	cmdFull    string // 完整命令行；显示值截断，点击复制完整文本
 	start      *widget.Button
 	stop       *widget.Button
 	restart    *widget.Button
@@ -112,23 +139,24 @@ func newProgramCard(prog ProgramStatus, cfg Config) *programCard {
 	title := widget.NewLabelWithStyle(prog.ID, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
 	title.Truncation = fyne.TextTruncateEllipsis
 
-	// 命令行：普通文本框 + 等宽字体 + 去输入框框感。Fyne 默认单行 Entry
-	// 在内容超宽时内建横向滚动，鼠标拖动可选中，Ctrl+C 可复制完整路径；无需 hover。
-	cmd := widget.NewEntry()
-	cmd.SetText(prog.Cmd)
-	cmd.TextStyle = fyne.TextStyle{Monospace: true}
-	cmdField := plainField(cmd, nil)
+	// 命令行：LowImportance Button 呈无框纯文本，左对齐、点击复制整行路径。
+	// 不用 widget.Entry：Fyne 的 Entry 即使覆盖主题仍会缓存并绘制输入框下划线。
+	cmd := widget.NewButton(clipRunes(prog.Cmd, cmdMaxRunes), nil)
+	cmd.Importance = widget.LowImportance
+	cmd.Alignment = widget.ButtonAlignLeading
+	cmdField := container.NewThemeOverride(fixedCol(cmdColW, cmd), newPlainFieldTheme(normalTextColor()))
 
 	tone := ToneColor(prog.tone())
 	dot := &canvas.Circle{FillColor: tone, StrokeColor: tone, StrokeWidth: 0}
 	dot.Resize(fyne.NewSize(12, 12))
 	dotHolder := container.NewCenter(dot)
 
-	// 状态文本：普通文本框 + 去输入框框感 + 按 tone 文字色着色（v1.5）。
-	label := widget.NewEntry()
-	label.SetText(prog.text())
+	// 状态文本：LowImportance Button 纯文本 + 按 tone 文字色着色（v1.5）。
+	label := widget.NewButton(prog.text(), nil)
+	label.Importance = widget.LowImportance
+	label.Alignment = widget.ButtonAlignLeading
 	labelTheme := newPlainFieldTheme(ToneTextColor(prog.tone()))
-	labelField := container.NewThemeOverride(label, labelTheme)
+	labelField := container.NewThemeOverride(fixedCol(statusColW, label), labelTheme)
 
 	dispatch := func(kind ActionKind, legacy func(string)) func() {
 		return func() {
@@ -160,8 +188,8 @@ func newProgramCard(prog ProgramStatus, cfg Config) *programCard {
 	row := container.New(layout.NewCustomPaddedHBoxLayout(0),
 		fixedCol(dotSlotW, dotHolder),
 		fixedCol(idColW, title),
-		fixedCol(cmdColW, cmdField),
-		fixedCol(statusColW, labelField),
+		cmdField,
+		labelField,
 		layout.NewSpacer(),
 		buttonsRow,
 	)
@@ -176,6 +204,7 @@ func newProgramCard(prog ProgramStatus, cfg Config) *programCard {
 		label:      label,
 		labelTheme: labelTheme,
 		cmd:        cmd,
+		cmdFull:    prog.Cmd,
 		start:      start,
 		stop:       stop,
 		restart:    restart,
@@ -188,6 +217,9 @@ func newProgramCard(prog ProgramStatus, cfg Config) *programCard {
 		spacer:  spacer,
 		buttons: buttons,
 	}
+	// 点击纯文本即复制整行内容（替代旧 Entry 的选中 + Ctrl+C）。
+	cmd.OnTapped = func() { fyne.CurrentApp().Clipboard().SetContent(c.cmdFull) }
+	label.OnTapped = func() { fyne.CurrentApp().Clipboard().SetContent(c.label.Text) }
 	c.update(prog)
 	return c
 }
@@ -211,8 +243,10 @@ func (c *programCard) update(prog ProgramStatus) {
 	// v1.5：圆点色与状态文字色同步随 tone 变化。
 	c.labelTheme.fg = ToneTextColor(prog.tone())
 	c.label.Refresh()
-	if c.cmd.Text != prog.Cmd {
-		c.cmd.SetText(prog.Cmd)
+	c.cmdFull = prog.Cmd
+	shownCmd := clipRunes(prog.Cmd, cmdMaxRunes)
+	if c.cmd.Text != shownCmd {
+		c.cmd.SetText(shownCmd)
 	}
 
 	controls := ControlsFor(prog.state(), prog.URL != "")
@@ -254,12 +288,18 @@ func setEnabled(button *widget.Button, enabled bool) {
 	}
 }
 
-// newInfoRow 创建信息区的一行：左侧标签 + 右侧普通文本框（可选中复制、去输入框框感）。
-func newInfoRow(name string) (*widget.Entry, fyne.CanvasObject) {
+// newInfoRow 创建信息区的一行：左侧标签 + 右侧无框纯文本（点击复制）。
+func newInfoRow(name string, initial string) (*widget.Button, fyne.CanvasObject) {
 	key := widget.NewLabel(name)
-	value := widget.NewEntry()
-	row := container.NewBorder(nil, nil, container.New(layout.NewGridWrapLayout(
-		fyne.NewSize(idColW, rowH)), key), nil, plainField(value, nil))
+	value := widget.NewButton(initial, nil)
+	value.Importance = widget.LowImportance
+	value.Alignment = widget.ButtonAlignLeading
+	value.OnTapped = func() { fyne.CurrentApp().Clipboard().SetContent(value.Text) }
+	keyCell := container.New(layout.NewGridWrapLayout(fyne.NewSize(idColW, rowH)), key)
+	row := container.NewThemeOverride(
+		container.NewBorder(nil, nil, keyCell, nil, value),
+		newPlainFieldTheme(normalTextColor()),
+	)
 	return value, row
 }
 

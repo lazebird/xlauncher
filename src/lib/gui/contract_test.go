@@ -4,7 +4,6 @@ import (
 	"image/color"
 	"testing"
 
-	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 )
@@ -100,12 +99,21 @@ func TestTextFieldsArePlainEditableEntries(t *testing.T) {
 	if got := card.label.Text; got != TextRunning {
 		t.Errorf("status text = %q, want %q", got, TextRunning)
 	}
-	if got := card.cmd.Text; got != "/a/very/long/path/to/service --flag value" {
-		t.Errorf("cmd text = %q", got)
+	if got, want := card.cmd.Text, clipRunes("/a/very/long/path/to/service --flag value", cmdMaxRunes); got != want {
+		t.Errorf("cmd shown text = %q, want %q", got, want)
 	}
-	// 普通 Entry 的 Wrapping 默认 TextTruncateClip（单行横向滚动），不是只读拦截。
-	if card.cmd.Wrapping != fyne.TextWrap(fyne.TextTruncateClip) {
-		t.Errorf("cmd wrapping = %v, want TextTruncateClip (horizontal scroll)", card.cmd.Wrapping)
+	if got := card.cmdFull; got != "/a/very/long/path/to/service --flag value" {
+		t.Errorf("cmd full text = %q（点击复制应使用完整值）", got)
+	}
+	// v1.6：纯文本观感——LowImportance Button 无框、左对齐、点击复制，不用 Entry。
+	if card.cmd.Importance != widget.LowImportance || card.label.Importance != widget.LowImportance {
+		t.Error("status/cmd 必须是 LowImportance（无框纯文本）")
+	}
+	if card.cmd.Alignment != widget.ButtonAlignLeading {
+		t.Errorf("cmd alignment = %v, want ButtonAlignLeading", card.cmd.Alignment)
+	}
+	if card.cmd.OnTapped == nil || card.label.OnTapped == nil {
+		t.Error("cmd/status 必须绑定点击复制回调")
 	}
 
 	// 状态更新时命令行文本同步写回。
@@ -118,16 +126,18 @@ func TestTextFieldsArePlainEditableEntries(t *testing.T) {
 	}
 }
 
-func TestInfoRowIsPlainEntry(t *testing.T) {
-	// 信息区的值控件是普通 Entry，可选中复制，不再是只读输入框。
-	value, row := newInfoRow("补充信息")
+func TestInfoRowIsPlainText(t *testing.T) {
+	// v1.6：信息区值为无框纯文本，点击复制整行内容。
+	value, row := newInfoRow("补充信息", "hello")
 	if value == nil || row == nil {
 		t.Fatal("info row is nil")
 	}
-	value.SetText("hello")
-	value.TypedRune('x') // 普通 Entry 可编辑，不被拦截
-	if got := value.Text; got != "xhello" && got != "hellox" {
-		t.Errorf("plain entry text = %q, want editable text containing x", got)
+	if value.Importance != widget.LowImportance || value.OnTapped == nil {
+		t.Error("补充信息必须是 LowImportance 且可点击复制")
+	}
+	value.SetText("updated")
+	if got := value.Text; got != "updated" {
+		t.Errorf("info text = %q, want updated", got)
 	}
 }
 
@@ -150,13 +160,14 @@ func TestToneTextColorMatchesSpecV15(t *testing.T) {
 }
 
 func TestPlainFieldThemeStripsInputChrome(t *testing.T) {
-	// v1.5：文本框去输入框边框/底色，前景色可被状态色覆盖。
+	// v1.6：输入控件底色/边框与行背景同色（透明描边会退化成暗色抗锯齿边），前景色可被状态色覆盖。
 	th := newPlainFieldTheme(ToneTextColor(ToneFail))
-	if c := th.Color(theme.ColorNameInputBackground, theme.VariantLight); c != color.Transparent {
-		t.Errorf("input background = %v, want transparent", c)
+	rowBg := color.NRGBA{R: rowBgShade, G: rowBgShade, B: rowBgShade, A: 255}
+	if c := th.Color(theme.ColorNameInputBackground, theme.VariantLight); c != rowBg {
+		t.Errorf("input background = %v, want %v", c, rowBg)
 	}
-	if c := th.Color(theme.ColorNameInputBorder, theme.VariantLight); c != color.Transparent {
-		t.Errorf("input border = %v, want transparent", c)
+	if c := th.Color(theme.ColorNameInputBorder, theme.VariantLight); c != rowBg {
+		t.Errorf("input border = %v, want %v", c, rowBg)
 	}
 	if c := th.Color(theme.ColorNameForeground, theme.VariantLight); c != (color.NRGBA{R: 176, G: 0, B: 32, A: 255}) {
 		t.Errorf("foreground = %v, want tone fail text color", c)
