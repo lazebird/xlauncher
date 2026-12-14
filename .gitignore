@@ -1,2 +1,5 @@
 target/
 Cargo.lock
+dist/
+.cache/
+src/examples/
