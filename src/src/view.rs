@@ -28,6 +28,12 @@ const BUTTON_W: i32 = 62;
 const BUTTON_H: i32 = 26;
 const BUTTON_GROUP_W: i32 = BUTTON_W * 4 + 18;
 
+/// 状态文本使用正常字体颜色（UI 规范 v1.3）；tone 仅用于状态圆点，避免灰白低对比。
+#[must_use]
+fn status_text_color() -> Color {
+    Color::Foreground
+}
+
 /// 统一调色板（UI 规范 3）。
 fn tone_color(tone: &str) -> Color {
     match tone {
@@ -204,6 +210,7 @@ fn program_row(on_action: &ActionCallback) -> ProgramRow {
     status.set_readonly(true);
     status.set_frame(FrameType::FlatBox);
     status.set_color(ROW_BG);
+    status.set_text_color(status_text_color());
     status.set_text_size(13);
 
     let mut group = Pack::default().with_size(BUTTON_GROUP_W, BUTTON_H);
@@ -279,8 +286,8 @@ impl ProgramRow {
             self.last_text.clear();
             self.last_text.push_str(entry.text);
         }
+        // v1.3：状态文本使用正常字体颜色（保持可读性），tone 仅用于状态圆点。
         let color = tone_color(entry.tone_key);
-        self.status.set_text_color(color);
         self.dot.set_color(color);
         self.dot.redraw();
 
@@ -592,6 +599,13 @@ mod tests {
     fn tone_colors_are_distinct_for_states() {
         assert_ne!(tone_color(tone::OK), tone_color(tone::FAIL));
         assert_ne!(tone_color(tone::WARN), tone_color(tone::IDLE));
+    }
+
+    #[test]
+    fn status_text_uses_normal_foreground_not_idle_tone() {
+        // v1.3：状态文本用正常字体颜色，不能沿用灰色的 idle tone。
+        assert_eq!(status_text_color(), Color::Foreground);
+        assert_ne!(status_text_color(), tone_color(tone::IDLE));
     }
 
     #[test]
