@@ -128,7 +128,8 @@ type SnapshotItem struct {
 	Args        []string
 	Pid         int
 	URL         string
-	StatusText  string // "starting", "running", "stopped"
+	State       string // 契约状态键：starting/running/stopping/stopped/failed
+	StatusText  string // Deprecated: 使用 State
 	HealthCheck *config.HealthCheckDef
 }
 
@@ -152,13 +153,15 @@ func (p *Pool) Snapshot() []SnapshotItem {
 
 	items := make([]SnapshotItem, 0, len(p.managers))
 	for _, mgr := range p.managers {
+		state := statusText(mgr.Status())
 		items = append(items, SnapshotItem{
 			ID:          mgr.ID(),
 			Cmd:         mgr.Cfg().Cmd,
 			Args:        mgr.Cfg().Args,
 			Pid:         mgr.PID(),
 			URL:         mgr.Cfg().URL,
-			StatusText:  statusText(mgr.Status()),
+			State:       state,
+			StatusText:  state,
 			HealthCheck: mgr.Cfg().HealthCheck,
 		})
 	}

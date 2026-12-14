@@ -1,0 +1,58 @@
+package gui
+
+import "testing"
+
+func TestControlsFollowContract(t *testing.T) {
+	tests := []struct {
+		state  string
+		hasURL bool
+		want   Controls
+	}{
+		{StateStarting, true, Controls{Stop: true, Open: true}},
+		{StateRunning, false, Controls{Stop: true, Restart: true}},
+		{StateStopping, true, Controls{Open: true}},
+		{StateStopped, false, Controls{Start: true}},
+		{StateFailed, true, Controls{Start: true, Open: true}},
+	}
+	for _, tt := range tests {
+		if got := ControlsFor(tt.state, tt.hasURL); got != tt.want {
+			t.Errorf("ControlsFor(%q, %v) = %+v, want %+v", tt.state, tt.hasURL, got, tt.want)
+		}
+	}
+}
+
+func TestStateToneAndText(t *testing.T) {
+	cases := map[string]struct{ tone, text string }{
+		StateStarting: {ToneWarn, TextStarting},
+		StateRunning:  {ToneOK, TextRunning},
+		StateStopping: {ToneWarn, TextStopping},
+		StateStopped:  {ToneIdle, TextStopped},
+		StateFailed:   {ToneFail, TextFailed},
+	}
+	for state, want := range cases {
+		if got := StateTone(state); got != want.tone {
+			t.Errorf("StateTone(%q) = %q, want %q", state, got, want.tone)
+		}
+		if got := StateText(state); got != want.text {
+			t.Errorf("StateText(%q) = %q, want %q", state, got, want.text)
+		}
+	}
+}
+
+func TestUnknownStateFallsBackToStopped(t *testing.T) {
+	if got := ResolveState("unknown"); got != StateStopped {
+		t.Errorf("ResolveState(unknown) = %q, want %q", got, StateStopped)
+	}
+	if got := StateText("unknown"); got != TextStopped {
+		t.Errorf("StateText(unknown) = %q, want %q", got, TextStopped)
+	}
+}
+
+func TestPaletteMatchesSpec(t *testing.T) {
+	if got := ToneColor(ToneOK); got.R != 76 || got.G != 175 || got.B != 80 {
+		t.Errorf("ok color = %+v", got)
+	}
+	if got := ToneColor(ToneFail); got.R != 176 || got.G != 0 || got.B != 32 {
+		t.Errorf("fail color = %+v", got)
+	}
+}

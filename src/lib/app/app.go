@@ -11,6 +11,7 @@ import (
 	"github.com/lazebird/xlauncher/src/lib/config"
 	"github.com/lazebird/xlauncher/src/lib/gui"
 	applog "github.com/lazebird/xlauncher/src/lib/log"
+	"github.com/lazebird/xlauncher/src/lib/platform"
 	"github.com/lazebird/xlauncher/src/lib/process"
 )
 
@@ -48,55 +49,33 @@ func (a *App) Run() error {
 		}
 	}()
 
-	// Run the GUI (blocks on Fyne event loop).
-	gui.Run(gui.Config{
-		Title:    a.cfg.WindowTitle,
-		Homepage: a.cfg.HomePageURL,
-		LogDir:   a.cfg.LogDir,
-		IconPath: a.cfg.IconPath,
+	// GUI 视图层：配置与动作协议遵循 main 分支的 doc/CONTRACT.md v1。
+	guiErr := gui.Run(gui.Config{
+		Title:        a.cfg.WindowTitle,
+		Homepage:     a.cfg.HomePageURL,
+		HomepageHint: a.cfg.HomepageHint,
+		LogDir:       a.cfg.LogDir,
+		IconPath:     a.cfg.IconPath,
 		Status: func() []gui.ProgramStatus {
 			items := a.pool.Snapshot()
 			progs := make([]gui.ProgramStatus, len(items))
 			for i, item := range items {
-				p := gui.ProgramStatus{
+				progs[i] = gui.ProgramStatus{
 					ID:     item.ID,
 					Cmd:    item.Cmd,
 					Pid:    item.Pid,
 					URL:    item.URL,
+					State:  item.State,
 					Status: item.StatusText,
 				}
-				progs[i] = p
 			}
 			return progs
 		},
-		OnStop: func(id string) {
-			mgr := a.pool.ManagerByID(id)
-			if mgr != nil {
-				if err := mgr.Stop(); err != nil {
-					fmt.Fprintf(a.logw, "stop %q: %v\n", id, err)
-				}
-			}
-		},
-		OnRestart: func(id string) {
-			go func() {
-				mgr := a.pool.ManagerByID(id)
-				if mgr != nil {
-					if err := mgr.Restart(context.Background()); err != nil {
-						fmt.Fprintf(a.logw, "restart %q: %v\n", id, err)
-					}
-				}
-			}()
-		},
-		OnOpen: func(id string) {
-			mgr := a.pool.ManagerByID(id)
-			if mgr == nil {
-				return
-			}
-			if url := mgr.Cfg().URL; url != "" {
-				fmt.Fprintf(a.logw, "open %s\n", url)
-			}
-		},
+		OnAction: a.handleAction,
 	})
+	if guiErr != nil {
+		fmt.Fprintf(a.logw, "gui error: %v\n", guiErr)
+	}
 
 	// GUI closed — stop all programs.
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -105,6 +84,56 @@ func (a *App) Run() error {
 		return fmt.Errorf("stop all: %w", err)
 	}
 	return nil
+}
+
+// handleAction 实现统一 Action 协议（契约第 4 节）。
+// 耗时操作放到后台 goroutine，避免阻塞 Fyne 事件循环。
+func (a *App) handleAction(action gui.Action) {
+	switch action.Kind {
+	case gui.ActionStart, gui.ActionStop, gui.ActionRestart:
+		go func() {
+			mgr := a.pool.ManagerByID(action.ID)
+			if mgr == nil {
+				return
+			}
+			var err error
+			switch action.Kind {
+			case gui.ActionStart:
+				err = mgr.Start(context.Background())
+			case gui.ActionStop:
+				err = mgr.Stop()
+			case gui.ActionRestart:
+				err = mgr.Restart(context.Background())
+			}
+			if err != nil {
+				fmt.Fprintf(a.logw, "%s %q: %v\n", action.Kind, action.ID, err)
+			}
+		}()
+	case gui.ActionOpen:
+		mgr := a.pool.ManagerByID(action.ID)
+		if mgr == nil || mgr.Cfg().URL == "" {
+			return
+		}
+		a.openURL(mgr.Cfg().URL)
+	case gui.ActionOpenHome:
+		if a.cfg.HomePageURL != "" {
+			a.openURL(a.cfg.HomePageURL)
+		}
+	case gui.ActionOpenLogs:
+		if a.cfg.LogDir != "" {
+			if err := platform.OpenDir(a.cfg.LogDir); err != nil {
+				fmt.Fprintf(a.logw, "open logs: %v\n", err)
+			}
+		}
+	case gui.ActionQuit:
+		// 窗口关闭后 Run 返回，统一在 Run 末尾停止所有程序。
+	}
+}
+
+func (a *App) openURL(raw string) {
+	if err := platform.OpenURL(raw); err != nil {
+		fmt.Fprintf(a.logw, "open %s: %v\n", raw, err)
+	}
 }
 
 func (a *App) setupLogger() error {

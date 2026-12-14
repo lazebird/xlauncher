@@ -1,0 +1,114 @@
+# xlauncher 统一接口契约（v1）
+
+本文件是 `go` 与 `rust` 两个实现分支的共同契约源。两个实现对外暴露的**功能、参数与状态语义**以本文为准；
+工具链相关的差异（例如 Go 传图标路径、Rust 传 PNG 字节）属于适配层差异，不改变契约本身。
+
+UI 的视觉与文案规范见 [UI_SPEC.md](UI_SPEC.md)。
+
+---
+
+## 1. 分层与职责
+
+| 层 | Go 实现 | Rust 实现 | 说明 |
+| --- | --- | --- | --- |
+| 进程编排 | `xlauncher.Run(config.LauncherConfig)` | 宿主应用负责 | Go 库自带进程池与健康检查；Rust crate 只做窗口，进程由调用方管理 |
+| 视图层 | `gui.Run(gui.Config)` | `xlauncher::run(&LauncherConfig)` | **契约覆盖层**：两边的配置字段、状态模型、Action 协议一致 |
+
+契约覆盖的是视图层。Go 额外拥有进程管理能力，这是实现差异，不要求 Rust 复制。
+
+---
+
+## 2. 统一数据模型
+
+### 2.1 运行状态键（machine state）
+
+状态键是机器可读的契约值：**禁止把中文展示文本当作状态判断依据**。
+
+| 键 | 含义 | 色调 | 默认文案 |
+| --- | --- | --- | --- |
+| `starting` | 启动中 | `warn` | 启动中 |
+| `running` | 运行中 | `ok` | 运行中 |
+| `stopping` | 停止中 | `warn` | 停止中 |
+| `stopped` | 已停止 | `idle` | 已停止 |
+| `failed` | 失败 | `fail` | 失败 |
+
+未知状态一律按 `stopped` 处理（展示为"已停止"，色调 `idle`）。
+
+### 2.2 色调键
+
+`ok` / `warn` / `fail` / `idle`，颜色映射见 [UI_SPEC.md](UI_SPEC.md#3-色调配色)。
+
+### 2.3 单个程序快照 `ProgramView`
+
+视图层只读取快照，不修改业务状态。
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `id` | string | 是 | 程序唯一标识；Action 以此定位目标 |
+| `cmd` | string | 否 | 命令行展示文本（Go 侧由 `Cmd` 提供） |
+| `state` | string | 是 | 2.1 中的状态键 |
+| `text` | string | 否 | 状态展示文本；为空时按 state 的默认文案填充 |
+| `tone` | string | 否 | 色调键；为空时按 state 推导 |
+| `url` | string | 否 | 服务访问地址；为空时"打开"按钮不可用 |
+| `detail` | string | 否 | 补充信息（端口、失败原因等） |
+
+### 2.4 按钮可见性规则
+
+由 `state` 唯一决定，与展示文本无关：
+
+| state | 启动 | 停止 | 重启 | 打开 |
+| --- | --- | --- | --- | --- |
+| `starting` | 隐藏 | 显示 | 隐藏 | 按 url |
+| `running` | 隐藏 | 显示 | 显示 | 按 url |
+| `stopping` | 隐藏 | 隐藏 | 隐藏 | 按 url |
+| `stopped` | 显示 | 隐藏 | 隐藏 | 按 url |
+| `failed` | 显示 | 隐藏 | 隐藏 | 按 url |
+
+---
+
+## 3. 对外配置
+
+视图层配置统一包含以下参数（语言命名差异见表后说明）：
+
+| 契约字段 | Go (`gui.Config` / `config.LauncherConfig`) | Rust (`LauncherConfig`) | 说明 |
+| --- | --- | --- | --- |
+| 标题 | `Title` / `WindowTitle` | `title` | 为空时默认 `xlauncher` |
+| 主页地址 | `Homepage` / `HomePageURL` | `home_url`（`StatusView`） | 为空时"主页"按钮禁用 |
+| 主页提示 | `HomepageHint` / `HomepageHint` | `home_hint` | 地址为空时显示的占位文案 |
+| 日志目录 | `LogDir` | `log_dir` | 为空时"日志"按钮禁用 |
+| 窗口图标 | `IconPath` | `icon` | 调用方注入，库不内嵌默认图标 |
+| 程序快照 | `Status() []ProgramStatus` | `status: Arc<Mutex<StatusView>>` | Go 用拉取函数，Rust 用共享快照；语义一致 |
+| 动作回调 | `OnAction func(Action)` | `on_action: Arc<dyn Fn(Action)>` | 统一为单回调，见第 4 节 |
+
+命名适配说明：Go 使用导出式驼峰字段，Rust 使用 snake_case 字段，属于语言习惯差异。
+
+---
+
+## 4. Action 协议
+
+所有按钮意图统一为带 ID 的 Action，由视图层转发给宿主的 `on_action` 回调：
+
+| 契约动作 | Go | Rust | 触发来源 |
+| --- | --- | --- | --- |
+| 启动 | `Action{Kind: ActionStart, ID: id}` | `Action::Start(id)` | 单行"启动" |
+| 停止 | `Action{Kind: ActionStop, ID: id}` | `Action::Stop(id)` | 单行"停止" |
+| 重启 | `Action{Kind: ActionRestart, ID: id}` | `Action::Restart(id)` | 单行"重启" |
+| 打开服务 | `Action{Kind: ActionOpen, ID: id}` | `Action::Open(id)` | 单行"打开" |
+| 打开主页 | `Action{Kind: ActionOpenHome}` | `Action::OpenHome` | 全局"主页" |
+| 打开日志 | `Action{Kind: ActionOpenLogs}` | `Action::OpenLogs` | 全局"日志" |
+| 退出 | `Action{Kind: ActionQuit}` | `Action::Quit` | 全局"退出" / 关闭窗口 |
+
+约束：
+
+- 耗时操作不得在视图事件循环中执行，必须由宿主放到后台线程/goroutine。
+- `Quit` 由宿主记录退出原因；视图层只负责触发。
+- 兼容旧接口：Go 保留 `OnStop/OnRestart/OnOpen`，Rust 保留 `Service` 枚举与旧状态字段，
+  但新代码统一使用上表的 Action 与 `ProgramView`。
+
+---
+
+## 5. 兼容与演进
+
+- 契约版本随文档头部 `vN` 递增；破坏性变更必须升版本并同步两个实现。
+- 旧字段标记 `Deprecated` 但至少保留一个版本周期。
+- 任一实现新增参数前，先更新本文与 [UI_SPEC.md](UI_SPEC.md)，再改代码。

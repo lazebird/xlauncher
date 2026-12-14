@@ -15,42 +15,62 @@ import (
 	"fyne.io/fyne/v2/widget"
 )
 
-// ProgramStatus mirrors the status of a single managed program for the GUI.
+// ProgramStatus 是单个程序的视图快照（契约 2.3）。
+// Status 为兼容旧调用方保留；新代码请填写 State/Text/Tone/Detail。
 type ProgramStatus struct {
 	ID     string
 	Cmd    string
 	Pid    int
 	URL    string
-	Status string // "starting" | "running" | "stopped"
+	Status string // Deprecated: 使用 State
+
+	State  string
+	Text   string
+	Tone   string
+	Detail string
 }
 
-// Config configures the GUI window.
-type Config struct {
-	Title    string
-	Homepage string
-	LogDir   string
-	IconPath string
-
-	// Status returns the current snapshot of all programs.
-	// Called periodically from a background goroutine.
-	Status func() []ProgramStatus
-
-	// Callbacks for user actions.
-	OnStop    func(id string)
-	OnRestart func(id string)
-	OnOpen    func(id string) // opens the program's URL (port-based)
-}
-
-// GUI holds the state of the Fyne window.
-type GUI struct {
-	cfg Config
-
-	cards  map[string]*programCard
-	latest struct {
-		homepage string
-		logDir   string
+func (p ProgramStatus) state() string {
+	if p.State != "" {
+		return ResolveState(p.State)
 	}
+	return ResolveState(p.Status)
+}
 
+func (p ProgramStatus) tone() string {
+	if p.Tone != "" {
+		return p.Tone
+	}
+	return StateTone(p.state())
+}
+
+func (p ProgramStatus) text() string {
+	if p.Text != "" {
+		return p.Text
+	}
+	return StateText(p.state())
+}
+
+// Config 是视图层配置（契约第 3 节）。
+// OnAction 为统一动作回调；OnStop/OnRestart/OnOpen 为兼容旧接口保留，
+// 仅在 OnAction 为空时生效。
+type Config struct {
+	Title        string
+	Homepage     string
+	HomepageHint string
+	LogDir       string
+	IconPath     string
+	Status       func() []ProgramStatus
+	OnAction     func(Action)
+	OnStop       func(id string) // Deprecated: 使用 OnAction
+	OnRestart    func(id string) // Deprecated: 使用 OnAction
+	OnOpen       func(id string) // Deprecated: 使用 OnAction
+}
+
+// GUI 持有 Fyne 窗口状态。
+type GUI struct {
+	cfg     Config
+	cards   map[string]*programCard
 	fyneApp fyne.App
 	window  fyne.Window
 	statusL *widget.Label
@@ -58,16 +78,22 @@ type GUI struct {
 	logBtn  *widget.Button
 }
 
-// newGUI creates a GUI from a Config.
 func newGUI(cfg Config) *GUI {
-	return &GUI{
-		cfg:   cfg,
-		cards: make(map[string]*programCard),
+	return &GUI{cfg: cfg, cards: make(map[string]*programCard)}
+}
+
+// dispatch 优先走统一 Action 回调，否则回落到旧回调。
+func (g *GUI) dispatch(action Action, legacy func()) {
+	if g.cfg.OnAction != nil {
+		g.cfg.OnAction(action)
+		return
+	}
+	if legacy != nil {
+		legacy()
 	}
 }
 
-// Run creates and shows the Fyne window, blocking until it is closed.
-// It must be called from the main goroutine.
+// Run 创建并显示 Fyne 窗口，阻塞至窗口关闭。必须在主 goroutine 调用。
 func Run(cfg Config) error {
 	g := newGUI(cfg)
 	g.fyneApp = app.New()
@@ -78,7 +104,7 @@ func Run(cfg Config) error {
 		title = "xlauncher"
 	}
 	g.window = g.fyneApp.NewWindow(title)
-	g.window.Resize(fyne.NewSize(520, 480))
+	g.window.Resize(fyne.NewSize(640, 400))
 
 	if cfg.IconPath != "" {
 		if res, err := fyne.LoadResourceFromPath(cfg.IconPath); err == nil {
@@ -86,108 +112,93 @@ func Run(cfg Config) error {
 		}
 	}
 
-	g.statusL = widget.NewLabel("starting...")
+	g.statusL = widget.NewLabel("")
 	g.statusL.TextStyle = fyne.TextStyle{Italic: true}
+	hint := widget.NewLabel(CopyHint)
+	hint.TextStyle = fyne.TextStyle{Italic: true}
 
-	g.homeBtn = widget.NewButtonWithIcon("Home", theme.HomeIcon(), g.onOpenHome)
-	if cfg.Homepage == "" {
-		g.homeBtn.Disable()
-	}
-	g.logBtn = widget.NewButtonWithIcon("Logs", theme.FolderOpenIcon(), g.onOpenLogDir)
-	if cfg.LogDir == "" {
-		g.logBtn.Disable()
-	}
-	exitBtn := widget.NewButtonWithIcon("Exit", theme.CancelIcon(), func() {
-		g.window.Close()
+	g.homeBtn = widget.NewButtonWithIcon(LabelHome, theme.HomeIcon(), func() {
+		g.dispatch(Action{Kind: ActionOpenHome}, g.onOpenHome)
 	})
+	g.logBtn = widget.NewButtonWithIcon(LabelLogs, theme.FolderOpenIcon(), func() {
+		g.dispatch(Action{Kind: ActionOpenLogs}, g.onOpenLogDir)
+	})
+	exitBtn := widget.NewButtonWithIcon(LabelQuit, theme.CancelIcon(), g.onQuit)
 	actionBar := container.NewHBox(g.homeBtn, g.logBtn, layout.NewSpacer(), exitBtn)
 
 	cardList := container.NewVBox()
-	bottom := container.NewVBox(g.statusL, actionBar)
+	bottom := container.NewVBox(g.statusL, actionBar, hint)
 	content := container.NewBorder(nil, bottom, nil, nil, container.NewVScroll(cardList))
 	g.window.SetContent(content)
+	g.window.SetCloseIntercept(g.onQuit)
 
 	go g.pollLoop(cardList)
-
 	g.window.ShowAndRun()
 	return nil
 }
 
-// pollLoop periodically refreshes the UI from the status source.
+func (g *GUI) onQuit() {
+	g.dispatch(Action{Kind: ActionQuit}, nil)
+	fyne.Do(g.window.Close)
+}
+
+// pollLoop 周期刷新 UI；刷新操作由 refresh 路由到主 goroutine。
 func (g *GUI) pollLoop(cardList *fyne.Container) {
 	ticker := time.NewTicker(1 * time.Second)
 	defer ticker.Stop()
-
 	g.refresh(cardList)
-
 	for range ticker.C {
 		g.refresh(cardList)
 	}
 }
 
-// refresh reads the current status snapshot and updates the UI.
-// Must be called from the pollLoop goroutine; UI updates are routed to the
-// main goroutine via fyne.Do so they are safe on all platforms (especially
-// Windows, where GLFW/Win32 is strict about thread affinity).
+// refresh 读取状态快照并更新 UI。UI 操作通过 fyne.Do 路由到主 goroutine，
+// 满足 Windows 上 GLFW/Win32 的线程亲和性要求。
 func (g *GUI) refresh(cardList *fyne.Container) {
 	progs := g.cfg.Status()
-
-	g.latest.homepage = g.cfg.Homepage
-	g.latest.logDir = g.cfg.LogDir
-
 	homepage := g.cfg.Homepage
 	logDir := g.cfg.LogDir
 
 	fyne.Do(func() {
-		if homepage != "" {
-			g.homeBtn.Enable()
-		} else {
-			g.homeBtn.Disable()
-		}
-		if logDir != "" {
-			g.logBtn.Enable()
-		} else {
-			g.logBtn.Disable()
-		}
+		setEnabled(g.homeBtn, homepage != "")
+		setEnabled(g.logBtn, logDir != "")
 
 		changed := false
 		for _, prog := range progs {
-			if _, ok := g.cards[prog.ID]; !ok {
-				c := newProgramCard(prog, g.cfg.OnStop, g.cfg.OnRestart, g.onOpenProgram)
+			c, ok := g.cards[prog.ID]
+			if !ok {
+				c = newProgramCard(prog, g.cfg)
 				g.cards[prog.ID] = c
 				cardList.Add(c.widget)
 				changed = true
 			}
-			c := g.cards[prog.ID]
-			c.updateStatus(prog.Status)
+			c.update(prog)
 		}
 
-		if len(progs) > 0 {
+		if len(progs) == 0 {
+			g.statusL.SetText("未配置程序")
+		} else {
 			running := 0
 			for _, p := range progs {
-				if p.Status == "running" {
+				if p.state() == StateRunning {
 					running++
 				}
 			}
-			g.statusL.SetText(fmt.Sprintf("%d / %d programs running", running, len(progs)))
-		} else {
-			g.statusL.SetText("no programs configured")
+			g.statusL.SetText(fmt.Sprintf("%d / %d 运行中", running, len(progs)))
 		}
-
 		if changed {
 			g.window.Content().Refresh()
 		}
 	})
 }
 
+// onOpenProgram 是旧 OnOpen 回调路径下的默认实现：打开程序 URL。
 func (g *GUI) onOpenProgram(id string) {
-	// 先调用外部回调（如日志记录）
 	if g.cfg.OnOpen != nil {
 		g.cfg.OnOpen(id)
 	}
-	// 通过 URL 打开程序 Web 界面
 	for _, c := range g.cards {
-		if c.id == id && c.prog.URL != "" {
+		if c.prog.ID == id && c.prog.URL != "" {
 			if parsed, err := url.Parse(c.prog.URL); err == nil {
 				g.fyneApp.OpenURL(parsed)
 			}
@@ -213,6 +224,5 @@ func (g *GUI) onOpenLogDir() {
 	if !strings.HasPrefix(path, "/") {
 		path = "/" + path
 	}
-	u := &url.URL{Scheme: "file", Path: path}
-	g.fyneApp.OpenURL(u)
+	g.fyneApp.OpenURL(&url.URL{Scheme: "file", Path: path})
 }
