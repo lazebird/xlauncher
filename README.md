@@ -17,8 +17,9 @@
 
 语言实现的对外功能、参数与状态语义以以下文档为准：
 
-- [接口契约 v1](doc/CONTRACT.md) — 状态键、色调键、`ProgramView`、配置字段、`Action` 协议
-- [UI 规范 v1](doc/UI_SPEC.md) — 文案、配色、布局与刷新行为
+- [接口契约 v1.2](doc/CONTRACT.md) — 状态键、色调键、`ProgramView`、配置字段、`Action` 协议
+- [UI 规范 v1.2](doc/UI_SPEC.md) — 文案、配色、布局与刷新行为
+- [版本与发布策略](doc/RELEASE.md) — tag 命名、下游版本锁定与发布流程
 
 两个实现在 GUI 工具箱与进程管理范围上有差异，但视图层的参数、按钮意图与视觉语义保持一致：
 
@@ -39,7 +40,8 @@ xlauncher = { git = "https://github.com/lazebird/xlauncher", branch = "rust" }
 go get github.com/lazebird/xlauncher@go
 ```
 
-首次构建需联网拉取源码与依赖；之后由各语言的锁文件保证可复现。
+以上是未打 tag 时的分支引用方式。稳定依赖建议锁定到版本 tag（`go/vX.Y.Z`、`rust/vX.Y.Z`），
+详见 [版本与发布策略](doc/RELEASE.md)。首次构建需联网拉取源码与依赖；之后由各语言的锁文件保证可复现。
 
 ## 设计原则
 
