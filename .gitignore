@@ -23,3 +23,5 @@ src/examples/01-node-service/node-*.gz
 # 系统
 .DS_Store
 Thumbs.db
+target/
+Cargo.lock
