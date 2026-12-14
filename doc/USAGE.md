@@ -1,6 +1,6 @@
 # Rust 实现接口使用说明
 
-> 本实现以 `main` 分支的 [接口契约 v1.2](CONTRACT.md) 与 [UI 规范 v1.2](UI_SPEC.md) 为基础。
+> 本实现以 `main` 分支的 [接口契约 v1.5](CONTRACT.md) 与 [UI 规范 v1.5](UI_SPEC.md) 为基础。
 > 两份文档随本分支一同保留，便于离线查阅；**规范冲突时以 main 分支为准**。
 > 本文只描述 Rust crate 特有的 API、消费方式与构建方式。
 
@@ -65,7 +65,7 @@ let reason = xlauncher::run(&cfg); // 返回退出原因文本，调用方应记
 | 契约参数 | Rust 字段 | 备注 |
 | --- | --- | --- |
 | title | `LauncherConfig.title` | 为空时默认 `xlauncher` |
-| homepage | `StatusView.home_url` | 为空时主页按钮禁用；非空时在信息区显示；启用态随内容变化动态同步 |
+| homepage | `StatusView.home_url` | 为空时主页按钮禁用；非空时启用，不在信息区显示；启用态随内容变化动态同步 |
 | detail | `StatusView.detail` | **窗口级全局唯一**，非空时在信息区显示，为空则整行不占位；不逐程序展示 |
 | note | `LauncherConfig.note` | 非空时在末行显示（rgb(110,110,110)/11px），为空则不创建该行 |
 | log_dir | `LauncherConfig.log_dir` | 为空时日志按钮禁用；非空时启用 |
@@ -73,7 +73,7 @@ let reason = xlauncher::run(&cfg); // 返回退出原因文本，调用方应记
 | statuses | `LauncherConfig.status: Arc<Mutex<StatusView>>` | 共享快照；Go 用拉取函数 |
 | on_action | `LauncherConfig.on_action: Arc<dyn Fn(Action)>` | 统一为单回调 |
 
-布局遵循 UI 规范 v1.2：固定分区只有程序区与全局栏；信息区（地址/补充信息）与提示行按内容存在与否占位，
+布局遵循本分支 UI 规范 v1.5：固定分区只有程序区与全局栏；信息区（补充信息）与提示行按内容存在与否占位，
 不再有固定的主页地址行与汇总行。
 
 ## 4. 数据模型与兼容
@@ -106,4 +106,4 @@ cargo test
 ./scripts/lint.sh   # cargo fmt + clippy pedantic + 复杂度 + 文件规模，要求零告警
 ```
 
-窗口尺寸、文案与配色遵循 main 分支 UI 规范 v1.2；业务页面由系统默认浏览器访问。
+窗口尺寸、文案与配色遵循本分支 UI 规范 v1.5；业务页面由系统默认浏览器访问。
