@@ -3,11 +3,11 @@
 ## 分支结构（GitHub 远端）
 - `main`（当前统一主线；v1.7 UI 修复已推送，最新提交号以 git log 为准）：含 Go 实现（go.mod、src/lib、src/app）+ Rust 实现（Cargo.toml、src/Cargo.toml、src/src）+ 双版本样例（共享场景 + Go/Rust 两宿主 + 历史 Go×3）+ 文档 + 脚本；可在 main 下一次构建、统一验证。
 - `go`、`rust`：历史平行分支，保留原有实现与 USAGE.md，不再作为开发主线；规范以 main 为准。
-- 文档：`doc/USAGE.md` 为统一说明，`doc/USAGE-go.md` / `doc/USAGE-rust.md` 为语言细节；CONTRACT.md / UI_SPEC.md 以 main 版本为准（CONTRACT 当前 v1.6 / UI_SPEC 当前 v1.8）。
+- 文档：`doc/USAGE.md` 为统一说明，`doc/USAGE-go.md` / `doc/USAGE-rust.md` 为语言细节；CONTRACT.md / UI_SPEC.md 以 main 版本为准（CONTRACT 当前 v1.6 / UI_SPEC 当前 v1.9）。
 - 目录共存要点：Go 用 `src/lib`、`src/app`、`src/examples`；Rust 用根 `Cargo.toml`（workspace members = ["src", "src/examples/rust-host"]）+ `src/Cargo.toml` + `src/src/`，无路径冲突。
 - 双版本样例：`src/examples/scenarios.txt` 是 Go/Rust 宿主共享的单一事实来源（零依赖纯文本，三用例 node/go/multi）；Go 宿主 `src/examples/go-host` 复用库进程池，Rust 宿主 `src/examples/rust-host` 用 runtime.rs 真实管理子进程 + TCP 探活。`build-all.sh` 一次编译两端宿主（dist/example-go-host、dist/example-rust-host）+ 共用服务二进制 dist/services/；`test-all.sh` 的 [8/8] 逐场景 diff 两端 --print 字段确保解析一致。同一用例两端界面/功能几乎一致。
 
-## 统一视图层契约（数据 v1.6 / 呈现 v1.8，当前版本）
+## 统一视图层契约（数据 v1.6 / 呈现 v1.9，当前版本）
 - 状态键：starting / running / stopping / stopped / failed；未知按 stopped。
 - 色调键：ok / warn / fail / idle → #4CAF50 / #FF9800 / #B00020 / #9E9E9E（圆点标准色）；状态文字色（v1.5，高对比深色）→ #1B5E20 / #E65100 / #B00020 / #616161。两套映射并存：圆点用标准色，状态文本用文字色。
 - 数据：ProgramView{id, cmd, state, text, tone, url, detail}；Go 用 `Status()` 拉取，Rust 用 `Arc<Mutex<StatusView>>`。
@@ -21,16 +21,17 @@
 - v1.8 / 契约 v1.6 变更（2026-12-14，不改字段与 Action）：**按需显示覆盖全部值驱动元素**。程序行「打开」按 `url`、全局「主页」按 `Homepage`/`home_url`、「日志」按 `LogDir`/`log_dir`、补充信息按 `detail`、提示行按 `note`；空值时完全隐藏、不占位，退出始终靠右。全局主页/日志由「置灰禁用」改为 Show/Hide，可见性每次刷新重新判定。
 - **Fyne 布局坑**：`Container.Resize` 遇到相同尺寸直接 return，隐藏子控件后不会重排；全局栏可见性变化后必须 `actionBar.Refresh()`（其 Refresh 会调 layout）才能让 HBox 跳过隐藏控件。程序行按钮则是从 `buttons.Objects` 移除（不是 Hide），单测要检查 cells 引用而非 `Visible()`。
 - Rust 全局栏已抽到 `src/src/action_bar.rs`（`ActionBarControls` / `build_action_bar` / `action_bar_spacer(extra)`，spacer = `ROW_W - (extra+1)*(BUTTON_W+GAP)`，extra 为可见主页/日志数，退出恒可见）；view.rs 的 `pub(crate)` 常量/helper 供其复用。
+- **FLTK Pack 顺序坑（v1.9）**：全局栏控件创建顺序必须是 `主页 → 日志 → spacer → 退出`；spacer 若放最前面会把主页/日志一起推到右侧（v1.8 曾引入此回归）。主页/日志按需隐藏后动态收缩 spacer 让退出仍靠右。
 - **FLTK 事件坑**：`app::event_mouse_button()` 对非鼠标事件返回无效值会 transmute panic（exit 134，窗口一启动就 abort）；必须用 `app::event_button()`（i32）+ 先判 `Event::Push` 短路再读按钮。
-- 边距差异（已分析，非 bug）：Rust 硬编码 `CONTENT_TOP=20`/`CONTENT_BOTTOM=380`（上下各 20px，遵守 UI_SPEC）；Go 用 Border 布局 middle 顶 y=0、bottom 底 y=400（上下留白 0）。用户观察到「Rust 上下空白更大」属实，若要统一需两端共同决定留白策略。
+- v1.9 边距策略（用户拍板）：**两端上下贴边、留白 0**。Go 用 Border 铺满 640×400（middle 顶 y=0、bottom 底 y=400），Rust 用 `CONTENT_TOP=0`/`CONTENT_BOTTOM=400`；左右仍各 20px（Go 卡片栅格 600 宽、Rust `CONTENT_X=20`）。曾短暂给 Go 加四边 20px padding 试图对齐旧 Rust，但用户要的是 Rust 收紧而非 Go 变大，已回退。
 
-## 布局规范（UI_SPEC v1.8）
-- 窗口 640×400，内容宽 600（左右边距 20）。
+## 布局规范（UI_SPEC v1.9）
+- 窗口 640×400，内容宽 600（左右边距 20），上下贴边、留白 0。
 - 固定分区只有程序区与全局栏的「退出」；信息区、提示行、全局主页/日志与程序行「打开」均按需显示，空内容不占位。
 - 分区顺序：① 程序区（行高 30、间距 8）→ ② 信息区（按需，仅补充信息 26px，无框纯文本点击复制；v1.4 删除主页地址行）→ ③ 全局栏(32) → ④ 提示行（按需 26px，note 非空才显示，左对齐，两端可点击复制）。
 - v1.1 删除：固定主页地址行、汇总行、homepage hint 参数；HomepageHint/COPY_HINT 常量标记 Deprecated 但保留兼容。
 - 程序行栅格：圆点槽 20 + ID 92 + 命令行 110 + 状态 112 固定列 + 按钮组 266（容器固定 4×62+3×6；v1.5 单按钮 68px，最多同时 3 个=216<266）；按钮顺序固定 启动→停止→重启→打开；状态/命令行普通文本框，命令行可横向滚动查看完整路径。
-- 全局栏：主页 → 日志 → 弹性间隔 → 退出（退出恒显示且靠右）；主页/日志对应地址为空时**隐藏且不占位**（v1.8）；文案统一中文。
+- 全局栏：主页 → 日志 → 弹性间隔 → 退出（主页/日志靠左、退出恒显示且靠右）；主页/日志对应地址为空时**隐藏且不占位**（v1.8）；文案统一中文。spacer 必须在主页/日志之后，否则三者全挤右侧（v1.9 修复）。
 - 配置字段：Go `Config.Detail` / `Note`，Rust `StatusView.detail` / `LauncherConfig.note`。
 - v1.2 澄清/新增：
   - `detail` 为窗口级全局唯一（信息区只显示一条），`ProgramView.detail` / `ProgramStatus.Detail` 弃用但不参与渲染。
