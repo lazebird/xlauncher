@@ -2,6 +2,7 @@ package gui
 
 import (
 	"image/color"
+	"time"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
@@ -43,6 +44,30 @@ func RowGap() float32 { return rowGap }
 type plainFieldTheme struct {
 	parent fyne.Theme
 	fg     color.Color // nil 表示沿用父主题前景色（命令行/补充信息）
+}
+
+// copyToClipboard 把整行文本写入剪贴板，并发系统通知给出可见反馈。
+// v1.6 改为 LowImportance Button 后文本无法拖选，点击复制必须让用户明确感知，
+// 否则看起来就像「完全不能复制」。通知标题固定、内容为被复制的完整值。
+func copyToClipboard(text string) {
+	if text == "" {
+		return
+	}
+	a := fyne.CurrentApp()
+	if a == nil {
+		return
+	}
+	a.Clipboard().SetContent(text)
+	a.SendNotification(fyne.NewNotification("已复制", text))
+}
+
+// flashCopied 在纯文本按钮上短暂显示复制反馈，然后恢复原值。
+// 系统通知可能被桌面环境屏蔽，界面内反馈确保用户明确知道点击已生效。
+func flashCopied(button *widget.Button, original string) {
+	button.SetText("已复制 ✓")
+	time.AfterFunc(600*time.Millisecond, func() {
+		fyne.Do(func() { button.SetText(original) })
+	})
 }
 
 // clipRunes 按字符数截断并加省略号，避免纯文本按钮的长内容溢出到相邻列。
@@ -218,8 +243,16 @@ func newProgramCard(prog ProgramStatus, cfg Config) *programCard {
 		buttons: buttons,
 	}
 	// 点击纯文本即复制整行内容（替代旧 Entry 的选中 + Ctrl+C）。
-	cmd.OnTapped = func() { fyne.CurrentApp().Clipboard().SetContent(c.cmdFull) }
-	label.OnTapped = func() { fyne.CurrentApp().Clipboard().SetContent(c.label.Text) }
+	cmd.OnTapped = func() {
+		shown := c.cmd.Text
+		copyToClipboard(c.cmdFull)
+		flashCopied(c.cmd, shown)
+	}
+	label.OnTapped = func() {
+		text := c.label.Text
+		copyToClipboard(text)
+		flashCopied(c.label, text)
+	}
 	c.update(prog)
 	return c
 }
@@ -294,7 +327,11 @@ func newInfoRow(name string, initial string) (*widget.Button, fyne.CanvasObject)
 	value := widget.NewButton(initial, nil)
 	value.Importance = widget.LowImportance
 	value.Alignment = widget.ButtonAlignLeading
-	value.OnTapped = func() { fyne.CurrentApp().Clipboard().SetContent(value.Text) }
+	value.OnTapped = func() {
+		text := value.Text
+		copyToClipboard(text)
+		flashCopied(value, text)
+	}
 	keyCell := container.New(layout.NewGridWrapLayout(fyne.NewSize(idColW, rowH)), key)
 	row := container.NewThemeOverride(
 		container.NewBorder(nil, nil, keyCell, nil, value),
@@ -303,10 +340,59 @@ func newInfoRow(name string, initial string) (*widget.Button, fyne.CanvasObject)
 	return value, row
 }
 
-// newNoteLabel 创建提示行：显式 rgb(110,110,110) / 11px（UI 规范 v1.3）。
-func newNoteLabel() *canvas.Text {
+// clickableText 在已有 canvas.Text 上叠加透明点击区，不改动灰色 11px 左对齐外观，
+// 让提示行也能点击复制整行内容（与路径/状态/补充信息交互一致）。
+type clickableText struct {
+	widget.BaseWidget
+	onTapped func()
+}
+
+func newClickableText(cb func()) *clickableText {
+	c := &clickableText{onTapped: cb}
+	c.ExtendBaseWidget(c)
+	return c
+}
+
+func (c *clickableText) Tapped(_ *fyne.PointEvent) {
+	if c.onTapped != nil {
+		c.onTapped()
+	}
+}
+
+func (c *clickableText) CreateRenderer() fyne.WidgetRenderer {
+	return &clickableTextRenderer{bg: canvas.NewRectangle(color.Transparent)}
+}
+
+type clickableTextRenderer struct{ bg *canvas.Rectangle }
+
+func (r *clickableTextRenderer) Layout(size fyne.Size) { r.bg.Resize(size) }
+func (r *clickableTextRenderer) MinSize() fyne.Size    { return fyne.NewSize(1, 1) }
+func (r *clickableTextRenderer) Refresh()              {}
+func (r *clickableTextRenderer) Objects() []fyne.CanvasObject {
+	return []fyne.CanvasObject{r.bg}
+}
+func (r *clickableTextRenderer) Destroy() {}
+
+// newNoteLabel 创建提示行：显式 rgb(110,110,110) / 11px（UI 规范 v1.3），
+// 并叠加透明点击区支持点击复制。返回 (文本对象, 用于渲染的 Stack 容器)。
+func newNoteLabel() (*canvas.Text, fyne.CanvasObject) {
 	note := canvas.NewText("", NoteColor())
 	note.TextSize = NoteFontSize()
 	note.Alignment = fyne.TextAlignLeading
-	return note
+	overlay := newClickableText(func() {
+		text := note.Text
+		if text == "" {
+			return
+		}
+		copyToClipboard(text)
+		note.Text = "已复制 ✓"
+		note.Refresh()
+		time.AfterFunc(600*time.Millisecond, func() {
+			fyne.Do(func() {
+				note.Text = text
+				note.Refresh()
+			})
+		})
+	})
+	return note, container.NewStack(note, overlay)
 }

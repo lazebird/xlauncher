@@ -62,6 +62,23 @@ fn bottom_sections_are_anchored_to_window_bottom() {
 }
 
 #[test]
+fn button_group_spacer_keeps_visible_buttons_right_aligned() {
+    // 隐藏按钮不占位；前置 spacer 吸收剩余宽度，使可见按钮始终贴按钮组右边缘。
+    for visible in 0..=3 {
+        let (show, width) = button_group_spacer(visible);
+        assert!(show, "visible={visible} 应显示 spacer");
+        assert_eq!(
+            width + i32::try_from(visible).unwrap() * (BUTTON_W + BUTTON_GAP),
+            BUTTON_GROUP_W,
+            "visible={visible} 时 spacer + 按钮 + 间距应恰好占满按钮组"
+        );
+    }
+    // 四按钮全显示时无需 spacer，本身已占满。
+    assert_eq!(button_group_spacer(4), (false, 0));
+    assert_eq!(button_group_spacer(9), (false, 0));
+}
+
+#[test]
 fn unchanged_text_is_not_rewritten() {
     assert!(!text_changed("运行中", "运行中"));
     assert!(text_changed("运行中", "失败"));

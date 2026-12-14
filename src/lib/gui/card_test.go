@@ -3,6 +3,7 @@ package gui
 import (
 	"image/color"
 	"testing"
+	"time"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
@@ -13,6 +14,69 @@ import (
 
 // v1.5：纯文本观感要求边框尺寸归零。仅把边框色透明是不够的——Fyne 的
 // Entry 仍按 InputBorder 尺寸绘制并预留文本 inset，聚焦时还会用 Primary 重绘。
+// v1.6：无框 Button 不能拖选，点击必须把完整值写入剪贴板（含被截断的命令行）。
+func TestPlainTextClickCopiesFullValue(t *testing.T) {
+	a := test.NewApp()
+	fullCmd := "/usr/bin/node /opt/app/server.js --port 4040"
+	card := newProgramCard(ProgramStatus{
+		ID: "node-service", Cmd: fullCmd, State: "running",
+	}, Config{})
+
+	test.Tap(card.cmd)
+	if got := a.Clipboard().Content(); got != fullCmd {
+		t.Fatalf("命令行点击复制 = %q，期望完整值 %q", got, fullCmd)
+	}
+	test.Tap(card.label)
+	if got := a.Clipboard().Content(); got != "运行中" {
+		t.Fatalf("状态点击复制 = %q，期望 运行中", got)
+	}
+
+	value, row := newInfoRow("补充信息", "detail full value")
+	_ = row
+	test.Tap(value)
+	if got := a.Clipboard().Content(); got != "detail full value" {
+		t.Fatalf("补充信息点击复制 = %q", got)
+	}
+}
+
+// 提示行保留 canvas.Text 的灰色 11px 左对齐外观，但叠层可点击复制。
+func TestNoteClickCopiesFullValue(t *testing.T) {
+	a := test.NewApp()
+	note, content := newNoteLabel()
+	note.Text = "点击文本可复制完整内容"
+	stack, ok := content.(*fyne.Container)
+	if !ok {
+		t.Fatalf("提示行渲染容器 = %T，期望 *fyne.Container", content)
+	}
+	var overlay *clickableText
+	for _, obj := range stack.Objects {
+		if c, isOverlay := obj.(*clickableText); isOverlay {
+			overlay = c
+		}
+	}
+	if overlay == nil {
+		t.Fatal("提示行缺少透明点击层")
+	}
+	test.Tap(overlay)
+	if got := a.Clipboard().Content(); got != "点击文本可复制完整内容" {
+		t.Fatalf("提示行点击复制 = %q", got)
+	}
+}
+
+// 系统通知可能被屏蔽，界面内必须短暂显示「已复制 ✓」再恢复原值。
+func TestFlashCopiedShowsFeedbackAndRestores(t *testing.T) {
+	_ = test.NewApp()
+	button := widget.NewButton("运行中", nil)
+	flashCopied(button, "运行中")
+	if button.Text != "已复制 ✓" {
+		t.Fatalf("点击后文本 = %q，期望 已复制 ✓", button.Text)
+	}
+	time.Sleep(700 * time.Millisecond)
+	if button.Text != "运行中" {
+		t.Fatalf("反馈结束后文本 = %q，期望 运行中", button.Text)
+	}
+}
+
 func TestPlainFieldThemeHasZeroInputBorder(t *testing.T) {
 	th := &plainFieldTheme{parent: theme.LightTheme()}
 	if got := th.Size(theme.SizeNameInputBorder); got != 0 {

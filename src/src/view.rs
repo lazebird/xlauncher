@@ -27,7 +27,8 @@ const LABEL_W: i32 = 92;
 const CMD_W: i32 = 110;
 const BUTTON_W: i32 = 62;
 const BUTTON_H: i32 = 26;
-const BUTTON_GROUP_W: i32 = BUTTON_W * 4 + 18;
+const BUTTON_GAP: i32 = 6;
+const BUTTON_GROUP_W: i32 = BUTTON_W * 4 + BUTTON_GAP * 3;
 
 // 底部固定分区（UI 规范 v1.5）：窗口 640×400，左右边距 20。
 const CONTENT_X: i32 = 20;
@@ -176,6 +177,7 @@ struct ProgramRow {
     cmd: Input,
     status: Input,
     group: Pack,
+    spacer: Frame,
     buttons: ProgramButtons,
     current_id: Arc<Mutex<String>>,
     last_cmd: String,
@@ -208,11 +210,28 @@ fn bind_quit_button(mut button: Button, on_action: &ActionCallback) {
 }
 
 /// 给按钮附加与 Go/Fyne 同款 SVG 图标（UI 规范 v1.5：两端按钮均带图标）。
+/// `ImageNextToText` 让图标与文案水平并排，避免 FLTK 默认的「图标在上、文案在下」
+/// 把 26px 高的按钮撑成两行。
 fn with_icon(mut button: Button, image: Option<SvgImage>) -> Button {
     if let Some(image) = image {
         button.set_image(Some(image));
+        button.set_align(Align::Inside | Align::Center | Align::ImageNextToText);
     }
     button
+}
+
+/// 按钮组左填充宽度：隐藏的按钮不占位，用前置 spacer 吸收剩余宽度，
+/// 让可见按钮始终靠右（与 Go 侧 spacer + 右对齐按钮组语义一致）。
+/// 返回 (是否显示 spacer, spacer 宽度)；四个按钮全可见时无需 spacer。
+#[must_use]
+fn button_group_spacer(visible: usize) -> (bool, i32) {
+    // 先夹紧到 0..=4，再用 try_from 转换，避免 clippy 的窄化告警。
+    let visible = i32::try_from(visible.min(4)).unwrap_or(4);
+    if visible == 4 {
+        return (false, 0);
+    }
+    let width = BUTTON_GROUP_W - visible * (BUTTON_W + BUTTON_GAP);
+    (true, width.max(0))
 }
 
 /// 构造一行程序。按钮在按钮组打开后创建，确保挂载到组而非外层行容器。
@@ -242,7 +261,9 @@ fn program_row(on_action: &ActionCallback) -> ProgramRow {
 
     let mut group = Pack::default().with_size(BUTTON_GROUP_W, BUTTON_H);
     group.set_type(PackType::Horizontal);
-    group.set_spacing(6);
+    group.set_spacing(BUTTON_GAP);
+    // 前置弹性占位：apply() 按可见按钮数调整宽度，按钮组整体右对齐。
+    let spacer = Frame::default().with_size(BUTTON_GROUP_W, BUTTON_H);
     let start = with_icon(
         Button::default()
             .with_size(BUTTON_W, BUTTON_H)
@@ -298,6 +319,7 @@ fn program_row(on_action: &ActionCallback) -> ProgramRow {
         cmd,
         status,
         group,
+        spacer,
         buttons: ProgramButtons {
             start,
             stop,
@@ -346,6 +368,27 @@ impl ProgramRow {
             set_visible(&mut self.buttons.stop, next.1);
             set_visible(&mut self.buttons.restart, next.2);
             set_visible(&mut self.buttons.open, next.3);
+            // 可见按钮数量决定左填充：按钮组靠右，不随状态左右跳动。
+            let visible = usize::from(next.0)
+                + usize::from(next.1)
+                + usize::from(next.2)
+                + usize::from(next.3);
+            let (show_spacer, spacer_w) = button_group_spacer(visible);
+            if show_spacer {
+                self.spacer.show();
+            } else {
+                self.spacer.hide();
+            }
+            self.spacer.set_size(spacer_w, BUTTON_H);
+            // 重新 resize 触发 Pack 按当前可见子控件重排（FLTK 无公开 relayout）。
+            let (x, y, w, h) = (
+                self.group.x(),
+                self.group.y(),
+                self.group.w(),
+                self.group.h(),
+            );
+            self.group.resize(x, y, w, h);
+            self.group.redraw();
             self.shown = Some(next);
         }
     }
@@ -667,6 +710,8 @@ pub fn run(config: &LauncherConfig) -> String {
     let mut note = Frame::default().with_size(ROW_W, NOTE_H);
     note.set_label_color(Color::from_rgb(110, 110, 110));
     note.set_label_size(11);
+    // UI 规范 v1.5：提示行与程序行、补充信息统一左对齐（FLTK 默认居中）。
+    note.set_align(Align::Inside | Align::Left);
     let note_visible = !config.note.is_empty();
     if note_visible {
         note.show();

@@ -84,6 +84,7 @@ type GUI struct {
 	detailRow   fyne.CanvasObject
 	infoArea    *fyne.Container
 	noteLabel   *canvas.Text
+	noteContent fyne.CanvasObject // 提示行文本 + 透明点击层（点击复制）
 	noteArea    *fyne.Container
 
 	lastDetail string
@@ -143,7 +144,7 @@ func Run(cfg Config) error {
 	actionBar := container.NewHBox(g.homeBtn, g.logBtn, layout.NewSpacer(), exitBtn)
 
 	// 提示行（按需）：note 非空才创建。
-	g.noteLabel = newNoteLabel()
+	g.noteLabel, g.noteContent = newNoteLabel()
 	g.noteArea = container.NewVBox()
 
 	// 程序行显式 8px 间距（UI 规范 4.2），不依赖主题默认 padding。
@@ -210,7 +211,7 @@ func (g *GUI) refresh(cardList *fyne.Container) {
 				g.noteLabel.Refresh()
 				g.lastNote = note
 			}
-			g.noteArea.Objects = []fyne.CanvasObject{g.noteLabel}
+			g.noteArea.Objects = []fyne.CanvasObject{g.noteContent}
 			g.noteArea.Refresh()
 		} else if len(g.noteArea.Objects) != 0 {
 			g.noteArea.Objects = nil

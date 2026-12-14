@@ -1,13 +1,13 @@
 # 项目长期约定
 
 ## 分支结构（GitHub 远端）
-- `main`（当前统一主线，3ff42ca）：含 Go 实现（go.mod、src/lib、src/app）+ Rust 实现（Cargo.toml、src/Cargo.toml、src/src）+ 双版本样例（共享场景 + Go/Rust 两宿主 + 历史 Go×3）+ 文档 + 脚本；可在 main 下一次构建、统一验证。
+- `main`（当前统一主线，待提交本次 v1.7 修复；前一提交 8332d17）：含 Go 实现（go.mod、src/lib、src/app）+ Rust 实现（Cargo.toml、src/Cargo.toml、src/src）+ 双版本样例（共享场景 + Go/Rust 两宿主 + 历史 Go×3）+ 文档 + 脚本；可在 main 下一次构建、统一验证。
 - `go`、`rust`：历史平行分支，保留原有实现与 USAGE.md，不再作为开发主线；规范以 main 为准。
-- 文档：`doc/USAGE.md` 为统一说明，`doc/USAGE-go.md` / `doc/USAGE-rust.md` 为语言细节；CONTRACT.md / UI_SPEC.md 以 main 版本（当前 v1.5）为准。
+- 文档：`doc/USAGE.md` 为统一说明，`doc/USAGE-go.md` / `doc/USAGE-rust.md` 为语言细节；CONTRACT.md / UI_SPEC.md 以 main 版本为准（UI_SPEC 当前 v1.7）。
 - 目录共存要点：Go 用 `src/lib`、`src/app`、`src/examples`；Rust 用根 `Cargo.toml`（workspace members = ["src", "src/examples/rust-host"]）+ `src/Cargo.toml` + `src/src/`，无路径冲突。
 - 双版本样例：`src/examples/scenarios.txt` 是 Go/Rust 宿主共享的单一事实来源（零依赖纯文本，三用例 node/go/multi）；Go 宿主 `src/examples/go-host` 复用库进程池，Rust 宿主 `src/examples/rust-host` 用 runtime.rs 真实管理子进程 + TCP 探活。`build-all.sh` 一次编译两端宿主（dist/example-go-host、dist/example-rust-host）+ 共用服务二进制 dist/services/；`test-all.sh` 的 [8/8] 逐场景 diff 两端 --print 字段确保解析一致。同一用例两端界面/功能几乎一致。
 
-## 统一视图层契约（v1.5，当前版本）
+## 统一视图层契约（数据 v1.5 / 呈现 v1.7，当前版本）
 - 状态键：starting / running / stopping / stopped / failed；未知按 stopped。
 - 色调键：ok / warn / fail / idle → #4CAF50 / #FF9800 / #B00020 / #9E9E9E（圆点标准色）；状态文字色（v1.5，高对比深色）→ #1B5E20 / #E65100 / #B00020 / #616161。两套映射并存：圆点用标准色，状态文本用文字色。
 - 数据：ProgramView{id, cmd, state, text, tone, url, detail}；Go 用 `Status()` 拉取，Rust 用 `Arc<Mutex<StatusView>>`。
@@ -16,12 +16,13 @@
 - v1.3 变更：状态文本用正常字体颜色（对比度），tone 仅用于状态圆点；按钮按状态**显示/隐藏**（不占宽、不重排、右对齐），不得仅置灰；「打开」文案必须完整显示。字段/Action 不变，兼容 v1.2。
 - v1.4 变更：状态文本/命令行/补充信息统一为**普通文本框**（可编辑、可选中、Ctrl+C 复制、正常字体色），淘汰 readOnlyEntry / Output 只读框；命令行超长截断但须鼠标水平滚动/拖动查看选中完整内容，**不做 hover**；主页地址行删除（homepage 仅控制全局主页按钮启用态与 OpenHome）。字段/Action 不变，兼容 v1.3。
 - v1.5 变更（覆盖 v1.3 正常字体色约定）：状态文本**按 tone 文字色着色**（高对比深色），圆点仍标准色；所有文本框须**去输入框边框/底色**（融入行背景的纯文本观感，而非灰色只读框）；按钮须**标准按钮外观**（Go HighImportance+主题图标、Rust FLTK Button），不得退化成纯文本。命令行/补充信息仍正常前景色。字段/Action 不变，兼容 v1.4。
-- v1.6 呈现调整（2026-12-14，不改数据契约）：Go 文本区**弃用 Entry 改 LowImportance Button**（Fyne Entry 覆盖主题仍残留下划线，任何容器包裹都会触发）；无框纯文本、左对齐、点击复制完整内容，命令行超长截断 14 字符但复制完整值。Rust 补充信息/全局栏/提示行**统一贴底**（bottom_layout 纯坐标函数 + 单测），按钮新增与 Fyne 同款 SVG 图标（`src/src/icons.rs`）。两端均不再支持鼠标拖选部分文本，改为点击复制整行（v1.4 的 Ctrl+C 选中方案已废止）。
+- v1.6 呈现调整（2026-12-14，不改数据契约）：Go 文本区**弃用 Entry 改 LowImportance Button**（Fyne Entry 覆盖主题仍残留下划线，任何容器包裹都会触发；自定义 renderer 隐藏 border 会让文本一起消失，不可行）；无框纯文本、左对齐、点击复制完整内容，命令行超长截断 14 字符但复制完整值。Rust 补充信息/全局栏/提示行**统一贴底**（bottom_layout 纯坐标函数 + 单测），按钮新增与 Fyne 同款 SVG 图标（`src/src/icons.rs`）。两端均不再支持鼠标拖选部分文本，改为点击复制整行（v1.4 的 Ctrl+C 选中方案已废止，Rust Input 仍可选中 + Ctrl+C）。
+- v1.7 呈现修复（2026-12-14，不改数据契约）：Go 点击文本后 `flashCopied()` 短暂显示「已复制 ✓」600ms 再恢复 + 系统通知（`copyToClipboard()`），提示行 canvas.Text 叠加 `clickableText` 透明层也支持点击复制；Rust 按钮加 `Align::ImageNextToText` 让图标文案同行、`button_group_spacer()` 动态前置 spacer 保持按钮组右对齐、note 显式 `Align::Left`。
 
-## 布局规范（UI_SPEC v1.5）
+## 布局规范（UI_SPEC v1.7）
 - 窗口 640×400，内容宽 600（左右边距 20）。
 - 固定分区只有程序区与全局栏；信息区与提示行按需显示，空内容不占位。
-- 分区顺序：① 程序区（行高 30、间距 8）→ ② 信息区（按需，仅补充信息 26px，普通文本框可选中复制；v1.4 删除主页地址行）→ ③ 全局栏(32) → ④ 提示行（按需 26px，note 非空才显示）。
+- 分区顺序：① 程序区（行高 30、间距 8）→ ② 信息区（按需，仅补充信息 26px，无框纯文本点击复制；v1.4 删除主页地址行）→ ③ 全局栏(32) → ④ 提示行（按需 26px，note 非空才显示，左对齐，Go 可点击复制）。
 - v1.1 删除：固定主页地址行、汇总行、homepage hint 参数；HomepageHint/COPY_HINT 常量标记 Deprecated 但保留兼容。
 - 程序行栅格：圆点槽 20 + ID 92 + 命令行 110 + 状态 112 固定列 + 按钮组 266（容器固定 4×62+3×6；v1.5 单按钮 68px，最多同时 3 个=216<266）；按钮顺序固定 启动→停止→重启→打开；状态/命令行普通文本框，命令行可横向滚动查看完整路径。
 - 全局栏：主页 → 日志 → 弹性间隔 → 退出（退出靠右）；主页/日志对应地址为空时禁用；文案统一中文。
