@@ -1,7 +1,7 @@
 # 项目长期约定
 
 ## 分支结构（GitHub 远端）
-- `main`（当前统一主线，467f6c6）：含 Go 实现（go.mod、src/lib、src/app）+ Rust 实现（Cargo.toml、src/Cargo.toml、src/src）+ 双版本样例（共享场景 + Go/Rust 两宿主 + 历史 Go×3）+ 文档 + 脚本；可在 main 下一次构建、统一验证。
+- `main`（当前统一主线；v1.7 UI 修复已推送，最新提交号以 git log 为准）：含 Go 实现（go.mod、src/lib、src/app）+ Rust 实现（Cargo.toml、src/Cargo.toml、src/src）+ 双版本样例（共享场景 + Go/Rust 两宿主 + 历史 Go×3）+ 文档 + 脚本；可在 main 下一次构建、统一验证。
 - `go`、`rust`：历史平行分支，保留原有实现与 USAGE.md，不再作为开发主线；规范以 main 为准。
 - 文档：`doc/USAGE.md` 为统一说明，`doc/USAGE-go.md` / `doc/USAGE-rust.md` 为语言细节；CONTRACT.md / UI_SPEC.md 以 main 版本为准（UI_SPEC 当前 v1.7）。
 - 目录共存要点：Go 用 `src/lib`、`src/app`、`src/examples`；Rust 用根 `Cargo.toml`（workspace members = ["src", "src/examples/rust-host"]）+ `src/Cargo.toml` + `src/src/`，无路径冲突。
