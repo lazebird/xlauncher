@@ -1,4 +1,7 @@
-# xlauncher 统一接口契约（v1）
+# xlauncher 统一接口契约（v1.1）
+
+> v1.1 变更：删除「主页提示」参数；新增 `note`（提示行内容）与 `detail`（补充信息）作为按需展示参数。
+> 对应 UI 布局调整见 [UI_SPEC.md](UI_SPEC.md)。
 
 本文件是 `go` 与 `rust` 两个实现分支的共同契约源。两个实现对外暴露的**功能、参数与状态语义**以本文为准；
 工具链相关的差异（例如 Go 传图标路径、Rust 传 PNG 字节）属于适配层差异，不改变契约本身。
@@ -73,14 +76,18 @@ UI 的视觉与文案规范见 [UI_SPEC.md](UI_SPEC.md)。
 | 契约字段 | Go (`gui.Config` / `config.LauncherConfig`) | Rust (`LauncherConfig`) | 说明 |
 | --- | --- | --- | --- |
 | 标题 | `Title` / `WindowTitle` | `title` | 为空时默认 `xlauncher` |
-| 主页地址 | `Homepage` / `HomePageURL` | `home_url`（`StatusView`） | 为空时"主页"按钮禁用 |
-| 主页提示 | `HomepageHint` / `HomepageHint` | `home_hint` | 地址为空时显示的占位文案 |
+| 主页地址 | `Homepage` / `HomePageURL` | `home_url`（`StatusView`） | 为空时"主页"按钮禁用；非空时在信息区展示 |
 | 日志目录 | `LogDir` | `log_dir` | 为空时"日志"按钮禁用 |
 | 窗口图标 | `IconPath` | `icon` | 调用方注入，库不内嵌默认图标 |
+| 补充信息 | `Detail` | `detail`（`StatusView`） | 非空时在信息区展示，为空则该行不占位 |
+| 提示行内容 | `Note` | `note` | 由调用方提供，非空时在末行显示，为空则不创建该行 |
 | 程序快照 | `Status() []ProgramStatus` | `status: Arc<Mutex<StatusView>>` | Go 用拉取函数，Rust 用共享快照；语义一致 |
 | 动作回调 | `OnAction func(Action)` | `on_action: Arc<dyn Fn(Action)>` | 统一为单回调，见第 4 节 |
 
 命名适配说明：Go 使用导出式驼峰字段，Rust 使用 snake_case 字段，属于语言习惯差异。
+
+`homepage` / `detail` / `note` 的展示遵循 UI 规范 4.1 的按需原则：前两者控制信息区（至少一项非空才显示），
+`note` 单独控制提示行；三者皆不影响程序区、全局栏的固定存在。
 
 ---
 

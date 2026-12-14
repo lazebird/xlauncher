@@ -11,29 +11,62 @@ import (
 	"fyne.io/fyne/v2/widget"
 )
 
+// 程序行栅格常量（UI 规范 4.2，宽 600px）。
+const (
+	dotSlotW      float32 = 20
+	idColW        float32 = 92
+	cmdColW       float32 = 110
+	btnW          float32 = 62
+	btnGap        float32 = 6
+	btnGroupW     float32 = 4*btnW + 3*btnGap
+	rowH          float32 = 30
+	rowBgShade            = 248
+	hintGrayShade         = 110
+)
+
 type programCard struct {
 	prog    ProgramStatus
 	widget  fyne.CanvasObject
 	dot     *canvas.Circle
-	label   *widget.Label
-	detail  *widget.Label
+	label   *widget.Entry
 	start   *widget.Button
 	stop    *widget.Button
 	restart *widget.Button
 	open    *widget.Button
+	shown   Controls
+	inited  bool
+}
+
+// fixedCol 把控件放进固定宽度的格子，保证栅格列宽不随内容变化。
+func fixedCol(w float32, obj fyne.CanvasObject) fyne.CanvasObject {
+	return container.New(layout.NewGridWrapLayout(fyne.NewSize(w, rowH)), obj)
+}
+
+// fixedGap 生成固定宽度的间隔控件。
+func fixedGap(w float32) fyne.CanvasObject {
+	sp := canvas.NewRectangle(color.Transparent)
+	sp.SetMinSize(fyne.NewSize(w, rowH))
+	return sp
 }
 
 func newProgramCard(prog ProgramStatus, cfg Config) *programCard {
 	title := widget.NewLabelWithStyle(prog.ID, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
+	title.Truncation = fyne.TextTruncateEllipsis
 	cmdL := widget.NewLabel(prog.Cmd)
 	cmdL.TextStyle = fyne.TextStyle{Monospace: true}
+	cmdL.Truncation = fyne.TextTruncateEllipsis
 
 	tone := ToneColor(prog.tone())
 	dot := &canvas.Circle{FillColor: tone, StrokeColor: tone, StrokeWidth: 0}
 	dot.Resize(fyne.NewSize(12, 12))
-	label := widget.NewLabel(prog.text())
-	detail := widget.NewLabel(prog.Detail)
-	detail.TextStyle = fyne.TextStyle{Italic: true}
+	dotHolder := container.NewCenter(dot)
+
+	// 状态文本用只读 Entry，保证可选中复制（Ctrl+C）；去除边框融入行背景。
+	label := widget.NewEntry()
+	label.SetText(prog.text())
+	label.Disable()
+	label.TextStyle = fyne.TextStyle{}
+	label.Resize(fyne.NewSize(160, rowH))
 
 	dispatch := func(kind ActionKind, legacy func(string)) func() {
 		return func() {
@@ -52,22 +85,33 @@ func newProgramCard(prog ProgramStatus, cfg Config) *programCard {
 	restart := widget.NewButtonWithIcon(LabelRestart, theme.MediaReplayIcon(), dispatch(ActionRestart, cfg.OnRestart))
 	open := widget.NewButtonWithIcon(LabelOpen, theme.NavigateNextIcon(), dispatch(ActionOpen, cfg.OnOpen))
 
-	// 单行栅格与 main 分支 UI_SPEC 4.2 对齐：圆点 → ID → 命令行 → 状态文本 → 按钮组。
-	top := container.NewHBox(dot, title, cmdL, layout.NewSpacer(), label)
-	btm := container.NewHBox(layout.NewSpacer(), start, stop, restart, open)
-	inner := container.NewVBox(top, detail, btm)
+	// 按钮组：4×62 + 3×6，顺序固定 启动→停止→重启→打开。
+	buttons := container.NewHBox(
+		fixedCol(btnW, start), fixedGap(btnGap),
+		fixedCol(btnW, stop), fixedGap(btnGap),
+		fixedCol(btnW, restart), fixedGap(btnGap),
+		fixedCol(btnW, open),
+	)
+	buttonsRow := container.New(layout.NewGridWrapLayout(fyne.NewSize(btnGroupW, rowH)), buttons)
 
-	bg := canvas.NewRectangle(color.White)
-	bg.CornerRadius = 8
-	card := container.NewStack(bg, container.NewPadded(inner))
-	card = container.NewPadded(card)
+	// 单行栅格：圆点 → ID → 命令行 → 状态文本（弹性）→ 按钮组。
+	row := container.NewHBox(
+		fixedCol(dotSlotW, dotHolder),
+		fixedCol(idColW, title),
+		fixedCol(cmdColW, cmdL),
+		label,
+		layout.NewSpacer(),
+		buttonsRow,
+	)
+
+	bg := canvas.NewRectangle(color.NRGBA{R: rowBgShade, G: rowBgShade, B: rowBgShade, A: 255})
+	card := container.NewStack(bg, container.NewPadded(row))
 
 	c := &programCard{
 		prog:    prog,
 		widget:  card,
 		dot:     dot,
 		label:   label,
-		detail:  detail,
 		start:   start,
 		stop:    stop,
 		restart: restart,
@@ -82,14 +126,19 @@ func (c *programCard) update(prog ProgramStatus) {
 	fill := ToneColor(prog.tone())
 	c.dot.FillColor = fill
 	c.dot.StrokeColor = fill
-	c.label.SetText(prog.text())
-	c.detail.SetText(prog.Detail)
+	if c.label.Text != prog.text() {
+		c.label.SetText(prog.text())
+	}
 
 	controls := ControlsFor(prog.state(), prog.URL != "")
-	setEnabled(c.start, controls.Start)
-	setEnabled(c.stop, controls.Stop)
-	setEnabled(c.restart, controls.Restart)
-	setEnabled(c.open, controls.Open)
+	if !c.inited || controls != c.shown {
+		setEnabled(c.start, controls.Start)
+		setEnabled(c.stop, controls.Stop)
+		setEnabled(c.restart, controls.Restart)
+		setEnabled(c.open, controls.Open)
+		c.shown = controls
+		c.inited = true
+	}
 
 	c.dot.Refresh()
 }
@@ -100,4 +149,24 @@ func setEnabled(button *widget.Button, enabled bool) {
 	} else {
 		button.Disable()
 	}
+}
+
+// newInfoRow 创建信息区的一行：左侧标签 + 右侧只读可选中值。
+func newInfoRow(name string) (*widget.Entry, fyne.CanvasObject) {
+	key := widget.NewLabel(name)
+	value := widget.NewEntry()
+	value.Disable()
+	value.Wrapping = fyne.TextWrapOff
+	row := container.NewBorder(nil, nil, container.New(layout.NewGridWrapLayout(
+		fyne.NewSize(idColW, rowH)), key), nil, value)
+	return value, row
+}
+
+// newNoteLabel 创建提示行的灰色小字标签。
+func newNoteLabel() *widget.Label {
+	note := widget.NewLabel("")
+	note.Wrapping = fyne.TextWrapWord
+	note.TextStyle = fyne.TextStyle{Italic: true}
+	note.Importance = widget.LowImportance
+	return note
 }

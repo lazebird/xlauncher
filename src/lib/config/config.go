@@ -20,9 +20,11 @@ type LauncherConfig struct {
 	// HomePageURL is the URL opened when the user clicks the home button in GUI mode.
 	HomePageURL string `yaml:"homepage_url" json:"homepage_url"`
 
-	// HomepageHint is the placeholder shown when HomePageURL is empty.
-	// Defaults to the shared UI spec value if empty.
-	HomepageHint string `yaml:"homepage_hint" json:"homepage_hint"`
+	// Detail is optional supplementary info shown in the GUI info area when non-empty.
+	Detail string `yaml:"detail" json:"detail"`
+
+	// Note is optional hint text shown on the last GUI row when non-empty.
+	Note string `yaml:"note" json:"note"`
 
 	// WindowTitle is the title of the GUI window.
 	WindowTitle string `yaml:"window_title" json:"window_title"`

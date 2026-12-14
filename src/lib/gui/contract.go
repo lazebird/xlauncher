@@ -38,8 +38,10 @@ const (
 	TextStopped  = "已停止"
 	TextFailed   = "失败"
 
+	// Deprecated: v1.1 删除固定主页地址行，调用方不再需要占位文案。
 	HomepageHint = "服务启动后显示地址"
-	CopyHint     = "状态文本可选中后按 Ctrl+C 复制；业务页面请在系统默认浏览器中访问。"
+	// Deprecated: v1.1 提示行内容改为调用方通过 Config.Note 提供，库不预设文案。
+	CopyHint = "状态文本可选中后按 Ctrl+C 复制；业务页面请在系统默认浏览器中访问。"
 )
 
 // ActionKind 是按钮意图的契约值。

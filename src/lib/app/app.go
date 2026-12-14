@@ -51,11 +51,12 @@ func (a *App) Run() error {
 
 	// GUI 视图层：配置与动作协议遵循 main 分支的 doc/CONTRACT.md v1。
 	guiErr := gui.Run(gui.Config{
-		Title:        a.cfg.WindowTitle,
-		Homepage:     a.cfg.HomePageURL,
-		HomepageHint: a.cfg.HomepageHint,
-		LogDir:       a.cfg.LogDir,
-		IconPath:     a.cfg.IconPath,
+		Title:    a.cfg.WindowTitle,
+		Homepage: a.cfg.HomePageURL,
+		Detail:   a.cfg.Detail,
+		Note:     a.cfg.Note,
+		LogDir:   a.cfg.LogDir,
+		IconPath: a.cfg.IconPath,
 		Status: func() []gui.ProgramStatus {
 			items := a.pool.Snapshot()
 			progs := make([]gui.ProgramStatus, len(items))
@@ -126,7 +127,8 @@ func (a *App) handleAction(action gui.Action) {
 			}
 		}
 	case gui.ActionQuit:
-		// 窗口关闭后 Run 返回，统一在 Run 末尾停止所有程序。
+		// 记录退出原因；窗口关闭后 Run 返回，统一在 Run 末尾停止所有程序。
+		fmt.Fprintf(a.logw, "exit reason: user quit from GUI\n")
 	}
 }
 

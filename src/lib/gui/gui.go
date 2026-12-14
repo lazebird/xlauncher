@@ -1,7 +1,6 @@
 package gui
 
 import (
-	"fmt"
 	"net/url"
 	"path/filepath"
 	"strings"
@@ -16,7 +15,7 @@ import (
 )
 
 // ProgramStatus 是单个程序的视图快照（契约 2.3）。
-// Status 为兼容旧调用方保留；新代码请填写 State/Text/Tone/Detail。
+// Status 为兼容旧调用方保留；新代码请填写 State/Text/Tone。
 type ProgramStatus struct {
 	ID     string
 	Cmd    string
@@ -27,7 +26,7 @@ type ProgramStatus struct {
 	State  string
 	Text   string
 	Tone   string
-	Detail string
+	Detail string // Deprecated: v1.1 补充信息统一由 Config.Detail 提供
 }
 
 func (p ProgramStatus) state() string {
@@ -55,13 +54,16 @@ func (p ProgramStatus) text() string {
 // OnAction 为统一动作回调；OnStop/OnRestart/OnOpen 为兼容旧接口保留，
 // 仅在 OnAction 为空时生效。
 type Config struct {
-	Title        string
-	Homepage     string
-	HomepageHint string
-	LogDir       string
-	IconPath     string
-	Status       func() []ProgramStatus
-	OnAction     func(Action)
+	Title    string
+	Homepage string
+	Detail   string // 补充信息；非空时在信息区显示
+	Note     string // 提示行内容；非空时在末行显示
+	LogDir   string
+	IconPath string
+	Status   func() []ProgramStatus
+	OnAction func(Action)
+
+	HomepageHint string          // Deprecated: v1.1 删除固定地址行，不再使用
 	OnStop       func(id string) // Deprecated: 使用 OnAction
 	OnRestart    func(id string) // Deprecated: 使用 OnAction
 	OnOpen       func(id string) // Deprecated: 使用 OnAction
@@ -73,9 +75,19 @@ type GUI struct {
 	cards   map[string]*programCard
 	fyneApp fyne.App
 	window  fyne.Window
-	statusL *widget.Label
 	homeBtn *widget.Button
 	logBtn  *widget.Button
+
+	homeEntry   *widget.Entry
+	detailEntry *widget.Entry
+	infoArea    *fyne.Container
+	noteLabel   *widget.Label
+	noteArea    *fyne.Container
+
+	lastHome   string
+	lastDetail string
+	lastNote   string
+	infoSig    string // 信息区可见项签名；仅变化时重建，避免清除用户选中
 }
 
 func newGUI(cfg Config) *GUI {
@@ -112,11 +124,14 @@ func Run(cfg Config) error {
 		}
 	}
 
-	g.statusL = widget.NewLabel("")
-	g.statusL.TextStyle = fyne.TextStyle{Italic: true}
-	hint := widget.NewLabel(CopyHint)
-	hint.TextStyle = fyne.TextStyle{Italic: true}
+	// 信息区（按需）：主页地址 + 补充信息，均只读可选中。
+	homeValue, homeRow := newInfoRow("主页地址")
+	detailValue, detailRow := newInfoRow("补充信息")
+	g.homeEntry = homeValue
+	g.detailEntry = detailValue
+	g.infoArea = container.NewVBox(homeRow, detailRow)
 
+	// 全局操作栏：主页 → 日志 → 弹性 → 退出。
 	g.homeBtn = widget.NewButtonWithIcon(LabelHome, theme.HomeIcon(), func() {
 		g.dispatch(Action{Kind: ActionOpenHome}, g.onOpenHome)
 	})
@@ -126,9 +141,15 @@ func Run(cfg Config) error {
 	exitBtn := widget.NewButtonWithIcon(LabelQuit, theme.CancelIcon(), g.onQuit)
 	actionBar := container.NewHBox(g.homeBtn, g.logBtn, layout.NewSpacer(), exitBtn)
 
+	// 提示行（按需）：note 非空才创建。
+	g.noteLabel = newNoteLabel()
+	g.noteArea = container.NewVBox()
+
 	cardList := container.NewVBox()
-	bottom := container.NewVBox(g.statusL, actionBar, hint)
-	content := container.NewBorder(nil, bottom, nil, nil, container.NewVScroll(cardList))
+	programs := container.NewVScroll(cardList)
+	middle := container.NewBorder(nil, g.infoArea, nil, nil, programs)
+	bottom := container.NewVBox(actionBar, g.noteArea)
+	content := container.NewBorder(nil, bottom, nil, nil, middle)
 	g.window.SetContent(content)
 	g.window.SetCloseIntercept(g.onQuit)
 
@@ -157,56 +178,84 @@ func (g *GUI) pollLoop(cardList *fyne.Container) {
 func (g *GUI) refresh(cardList *fyne.Container) {
 	progs := g.cfg.Status()
 	homepage := g.cfg.Homepage
-	logDir := g.cfg.LogDir
+	detail := g.cfg.Detail
+	note := g.cfg.Note
 
 	fyne.Do(func() {
 		setEnabled(g.homeBtn, homepage != "")
-		setEnabled(g.logBtn, logDir != "")
+		setEnabled(g.logBtn, g.cfg.LogDir != "")
+
+		// 信息区：只显示非空项，两项都空则整区不占位。
+		if homepage != g.lastHome {
+			g.homeEntry.SetText(homepage)
+			g.lastHome = homepage
+		}
+		if detail != g.lastDetail {
+			g.detailEntry.SetText(detail)
+			g.lastDetail = detail
+		}
+		sig := ""
+		if homepage != "" {
+			sig += "h"
+		}
+		if detail != "" {
+			sig += "d"
+		}
+		if sig != g.infoSig {
+			infoObjects := make([]fyne.CanvasObject, 0, 2)
+			if homepage != "" {
+				infoObjects = append(infoObjects, g.homeEntry)
+			}
+			if detail != "" {
+				infoObjects = append(infoObjects, g.detailEntry)
+			}
+			g.infoArea.Objects = infoObjects
+			g.infoArea.Refresh()
+			g.infoSig = sig
+		}
+
+		// 提示行：note 非空才显示。
+		if note != "" {
+			if note != g.lastNote {
+				g.noteLabel.SetText(note)
+				g.lastNote = note
+			}
+			g.noteArea.Objects = []fyne.CanvasObject{g.noteLabel}
+			g.noteArea.Refresh()
+		} else if len(g.noteArea.Objects) != 0 {
+			g.noteArea.Objects = nil
+			g.noteArea.Refresh()
+		}
 
 		changed := false
+		seen := make(map[string]bool, len(progs))
 		for _, prog := range progs {
+			seen[prog.ID] = true
 			c, ok := g.cards[prog.ID]
 			if !ok {
 				c = newProgramCard(prog, g.cfg)
 				g.cards[prog.ID] = c
 				cardList.Add(c.widget)
 				changed = true
+			} else {
+				c.update(prog)
 			}
-			c.update(prog)
 		}
-
-		if len(progs) == 0 {
-			g.statusL.SetText("未配置程序")
-		} else {
-			running := 0
-			for _, p := range progs {
-				if p.state() == StateRunning {
-					running++
-				}
+		// 状态源移除的程序卡片不再显示。
+		for id, c := range g.cards {
+			if !seen[id] {
+				cardList.Remove(c.widget)
+				delete(g.cards, id)
+				changed = true
 			}
-			g.statusL.SetText(fmt.Sprintf("%d / %d 运行中", running, len(progs)))
 		}
 		if changed {
-			g.window.Content().Refresh()
+			cardList.Refresh()
 		}
 	})
 }
 
-// onOpenProgram 是旧 OnOpen 回调路径下的默认实现：打开程序 URL。
-func (g *GUI) onOpenProgram(id string) {
-	if g.cfg.OnOpen != nil {
-		g.cfg.OnOpen(id)
-	}
-	for _, c := range g.cards {
-		if c.prog.ID == id && c.prog.URL != "" {
-			if parsed, err := url.Parse(c.prog.URL); err == nil {
-				g.fyneApp.OpenURL(parsed)
-			}
-			return
-		}
-	}
-}
-
+// onOpenHome 是旧接口路径下打开主页的默认实现。
 func (g *GUI) onOpenHome() {
 	if g.cfg.Homepage == "" {
 		return
@@ -216,6 +265,7 @@ func (g *GUI) onOpenHome() {
 	}
 }
 
+// onOpenLogDir 是旧接口路径下打开日志目录的默认实现。
 func (g *GUI) onOpenLogDir() {
 	if g.cfg.LogDir == "" {
 		return
