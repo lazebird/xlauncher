@@ -69,3 +69,23 @@ func TestLayoutConstantsMatchSpecV12(t *testing.T) {
 		t.Errorf("RowGap = %v, want 8", got)
 	}
 }
+
+func TestLayoutConstantsMatchSpecV13(t *testing.T) {
+	// v1.3：按钮槽位 4×62 + 3×6 = 266，状态列 = 600 - 20 - 92 - 110 - 266。
+	if got := btnGroupW; got != 266 {
+		t.Errorf("btnGroupW = %v, want 266", got)
+	}
+	if got := statusColW; got != 112 {
+		t.Errorf("statusColW = %v, want 112", got)
+	}
+}
+
+func TestReadOnlyEntryKeepsText(t *testing.T) {
+	// 只读 Entry 保持 Enabled，状态文本使用正常字体颜色而非禁用灰。
+	e := newReadOnlyEntry()
+	e.SetText("运行中")
+	e.TypedRune('x')
+	if got := e.Text; got != "运行中" {
+		t.Errorf("TypedRune modified read-only entry: %q", got)
+	}
+}

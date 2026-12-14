@@ -79,8 +79,10 @@ type GUI struct {
 	homeBtn *widget.Button
 	logBtn  *widget.Button
 
-	homeEntry   *widget.Entry
-	detailEntry *widget.Entry
+	homeEntry   *readOnlyEntry
+	detailEntry *readOnlyEntry
+	homeRow     fyne.CanvasObject
+	detailRow   fyne.CanvasObject
 	infoArea    *fyne.Container
 	noteLabel   *canvas.Text
 	noteArea    *fyne.Container
@@ -125,12 +127,15 @@ func Run(cfg Config) error {
 		}
 	}
 
-	// 信息区（按需）：主页地址 + 补充信息，均只读可选中。
+	// 信息区（按需）：主页地址 + 补充信息，均只读可选中、正常字体颜色。
+	// 初始为空容器；refresh 只在内容非空时加入行，避免空内容时出现空地址栏样式行。
 	homeValue, homeRow := newInfoRow("主页地址")
 	detailValue, detailRow := newInfoRow("补充信息")
 	g.homeEntry = homeValue
 	g.detailEntry = detailValue
-	g.infoArea = container.NewVBox(homeRow, detailRow)
+	g.homeRow = homeRow
+	g.detailRow = detailRow
+	g.infoArea = container.NewVBox()
 
 	// 全局操作栏：主页 → 日志 → 弹性 → 退出。
 	g.homeBtn = widget.NewButtonWithIcon(LabelHome, theme.HomeIcon(), func() {
@@ -206,10 +211,10 @@ func (g *GUI) refresh(cardList *fyne.Container) {
 		if sig != g.infoSig {
 			infoObjects := make([]fyne.CanvasObject, 0, 2)
 			if homepage != "" {
-				infoObjects = append(infoObjects, g.homeEntry)
+				infoObjects = append(infoObjects, g.homeRow)
 			}
 			if detail != "" {
-				infoObjects = append(infoObjects, g.detailEntry)
+				infoObjects = append(infoObjects, g.detailRow)
 			}
 			g.infoArea.Objects = infoObjects
 			g.infoArea.Refresh()
