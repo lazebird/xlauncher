@@ -1,5 +1,9 @@
-# xlauncher 统一接口契约（v1.3）
+# xlauncher 统一接口契约（v1.4）
 
+> v1.4 变更：状态文本、命令行与补充信息改用普通文本框（可编辑、可选中、Ctrl+C 复制、正常字体色），
+> 不再使用只读输入框；命令行超长截断但须支持鼠标水平滚动/拖动查看完整内容（不实现 hover）；
+> 信息区删除主页地址行，仅补充信息按需显示。字段与 Action 协议不变，兼容 v1.3。
+>
 > v1.3 变更：明确状态文本使用正常字体颜色（色调仅由圆点表达）；按钮可见性规则由「显示/隐藏或启用/禁用」
 > 收紧为**按状态显示/隐藏**，隐藏按钮不占栅格宽度；「打开」按钮文案须完整显示。字段与 Action 协议不变，兼容 v1.2。
 >
@@ -57,7 +61,7 @@ UI 的视觉与文案规范见 [UI_SPEC.md](UI_SPEC.md)。
 | `cmd` | string | 否 | 命令行展示文本（Go 侧由 `Cmd` 提供） |
 | `state` | string | 是 | 2.1 中的状态键 |
 | `text` | string | 否 | 状态展示文本；为空时按 state 的默认文案填充 |
-| `tone` | string | 否 | 色调键；为空时按 state 推导；仅用于状态圆点，状态文本用正常字体颜色 |
+| `tone` | string | 否 | 色调键；为空时按 state 推导；仅用于状态圆点，状态文本为普通文本框、正常字体颜色 |
 | `url` | string | 否 | 服务访问地址；为空时"打开"按钮隐藏 |
 | `detail` | string | 否 | **Deprecated（v1.2）**：补充信息统一为窗口级 `Detail`（见第 3 节），此字段保留兼容但不参与渲染 |
 
@@ -85,18 +89,19 @@ UI 的视觉与文案规范见 [UI_SPEC.md](UI_SPEC.md)。
 | 契约字段 | Go (`gui.Config` / `config.LauncherConfig`) | Rust (`LauncherConfig`) | 说明 |
 | --- | --- | --- | --- |
 | 标题 | `Title` / `WindowTitle` | `title` | 为空时默认 `xlauncher` |
-| 主页地址 | `Homepage` / `HomePageURL` | `home_url`（`StatusView`） | 为空时"主页"按钮禁用；非空时在信息区展示；启用态须随内容变化动态同步 |
+| 主页地址 | `Homepage` / `HomePageURL` | `home_url`（`StatusView`） | 为空时"主页"按钮禁用；启用态须随内容变化动态同步；v1.4 起**不在信息区展示** |
 | 日志目录 | `LogDir` | `log_dir` | 为空时"日志"按钮禁用；非空时启用 |
 | 窗口图标 | `IconPath` | `icon` | 调用方注入，库不内嵌默认图标 |
-| 补充信息 | `Detail` | `detail`（`StatusView`） | **窗口级全局唯一**，非空时在信息区展示，为空则该行不占位；不逐程序展示 |
+| 补充信息 | `Detail` | `detail`（`StatusView`） | **窗口级全局唯一**，非空时在信息区以普通文本框展示（可选中复制），为空则该行不占位；不逐程序展示 |
 | 提示行内容 | `Note` | `note` | 由调用方提供，非空时在末行显示，为空则不创建该行 |
 | 程序快照 | `Status() []ProgramStatus` | `status: Arc<Mutex<StatusView>>` | Go 用拉取函数，Rust 用共享快照；语义一致 |
 | 动作回调 | `OnAction func(Action)` | `on_action: Arc<dyn Fn(Action)>` | 统一为单回调，见第 4 节 |
 
 命名适配说明：Go 使用导出式驼峰字段，Rust 使用 snake_case 字段，属于语言习惯差异。
 
-`homepage` / `detail` / `note` 的展示遵循 UI 规范 4.1 的按需原则：前两者控制信息区（至少一项非空才显示），
-`note` 单独控制提示行；三者皆不影响程序区、全局栏的固定存在。
+`detail` / `note` 的展示遵循 UI 规范 4.1 的按需原则：`detail` 控制信息区（非空才显示），
+`note` 单独控制提示行；`homepage` 自 v1.4 起不参与信息区展示，仅控制全局「主页」按钮启用态与 OpenHome 动作。
+三者皆不影响程序区、全局栏的固定存在。
 
 ---
 

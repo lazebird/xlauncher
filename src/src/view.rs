@@ -1,18 +1,18 @@
 //! FLTK 启动器窗口：渲染程序状态快照并转发按钮意图，不执行业务。
 //!
-//! UI 文案、状态语义、配色与按钮规则遵循 main 分支 `doc/UI_SPEC.md` v1.2；
-//! 数据契约见 `doc/CONTRACT.md` v1.2。`programs` 为空时回退到旧 backend/frontend 字段。
+//! UI 文案、状态语义、配色与按钮规则遵循 main 分支 `doc/UI_SPEC.md` v1.4；
+//! 数据契约见 `doc/CONTRACT.md` v1.4。`programs` 为空时回退到旧 backend/frontend 字段。
 
 use std::sync::{Arc, Mutex};
 
 use fltk::{
     app,
     button::Button,
-    enums::{Align, Color, Event, FrameType},
+    enums::{Align, Color, Event, Font, FrameType},
     frame::Frame,
     group::{Group, Pack, PackType},
     image::PngImage,
-    output::Output,
+    input::Input,
     prelude::*,
     window::Window,
 };
@@ -49,8 +49,10 @@ fn text_changed(previous: &str, next: &str) -> bool {
     previous != next
 }
 
-/// 渲染一行"标签 + 可选中复制的值"，返回（行容器，值控件）以支持按需显示。
-fn status_row(label_text: &str, initial: &str) -> (Pack, Output) {
+/// 渲染一行"标签 + 普通文本框"，返回（行容器，值控件）以支持按需显示。
+/// v1.4：值控件改为普通 Input（可编辑、可选中、Ctrl+C 复制、内建横向滚动），
+/// 不再使用只读 Output。
+fn info_row(label_text: &str, initial: &str) -> (Pack, Input) {
     let mut row = Pack::default().with_size(ROW_W, 26);
     row.set_type(PackType::Horizontal);
     row.set_spacing(6);
@@ -58,13 +60,8 @@ fn status_row(label_text: &str, initial: &str) -> (Pack, Output) {
         .with_size(LABEL_W, 26)
         .with_label(label_text)
         .with_align(Align::Inside | Align::Left);
-    let mut value = Output::default()
-        .with_size(ROW_W - LABEL_W - 6, 26)
-        .with_align(Align::Inside | Align::Left);
+    let mut value = Input::default().with_size(ROW_W - LABEL_W - 6, 26);
     value.set_value(initial);
-    value.set_readonly(true);
-    value.set_frame(FrameType::FlatBox);
-    value.set_color(ROW_BG);
     value.set_text_size(13);
     row.end();
     (row, value)
@@ -151,11 +148,12 @@ struct ProgramRow {
     outer: Pack,
     dot: Frame,
     id_label: Frame,
-    cmd: Frame,
-    status: Output,
+    cmd: Input,
+    status: Input,
     group: Pack,
     buttons: ProgramButtons,
     current_id: Arc<Mutex<String>>,
+    last_cmd: String,
     last_text: String,
     shown: Option<(bool, bool, bool, bool)>,
     group_shown: Option<bool>,
@@ -199,17 +197,14 @@ fn program_row(on_action: &ActionCallback) -> ProgramRow {
     let id_label = Frame::default()
         .with_size(LABEL_W, 30)
         .with_align(Align::Inside | Align::Left);
-    let cmd = Frame::default()
-        .with_size(CMD_W, 30)
-        .with_align(Align::Inside | Align::Left);
+    // v1.4：命令行与状态文本均为普通 Input 文本框：可选中、Ctrl+C 复制，
+    // 单行超长时内建水平滚动/拖动可查看并选中完整内容，不实现 hover。
+    let mut cmd = Input::default().with_size(CMD_W, 30);
+    cmd.set_text_font(Font::Courier); // 等宽字体（UI 规范 4.2）
+    cmd.set_text_size(13);
     let status_w = ROW_W - 20 - LABEL_W - CMD_W - BUTTON_GROUP_W - 18;
-    let mut status = Output::default()
-        .with_size(status_w, 30)
-        .with_align(Align::Inside | Align::Left);
+    let mut status = Input::default().with_size(status_w, 30);
     status.set_value("");
-    status.set_readonly(true);
-    status.set_frame(FrameType::FlatBox);
-    status.set_color(ROW_BG);
     status.set_text_color(status_text_color());
     status.set_text_size(13);
 
@@ -266,6 +261,7 @@ fn program_row(on_action: &ActionCallback) -> ProgramRow {
             open,
         },
         current_id,
+        last_cmd: String::new(),
         last_text: String::new(),
         shown: None,
         group_shown: None,
@@ -280,12 +276,9 @@ impl ProgramRow {
             *id = entry.id.to_string();
         }
         self.id_label.set_label(entry.id);
-        self.cmd.set_label(entry.cmd);
-        if text_changed(&self.last_text, entry.text) {
-            self.status.set_value(entry.text);
-            self.last_text.clear();
-            self.last_text.push_str(entry.text);
-        }
+        // 只在文本变化时写回，避免清除用户正在进行的选中/复制。
+        update_input_tracked(&mut self.cmd, &mut self.last_cmd, entry.cmd);
+        update_input_tracked(&mut self.status, &mut self.last_text, entry.text);
         // v1.3：状态文本使用正常字体颜色（保持可读性），tone 仅用于状态圆点。
         let color = tone_color(entry.tone_key);
         self.dot.set_color(color);
@@ -334,12 +327,10 @@ fn set_visible(button: &mut Button, visible: bool) {
     }
 }
 
-/// 信息区控件：主页地址行 + 补充信息行，按内容存在与否显示。
+/// 信息区控件：v1.4 只有补充信息一行（普通 Input 文本框），非空才显示。
 struct InfoArea {
-    home_row: Pack,
-    home: Output,
     detail_row: Pack,
-    detail: Output,
+    detail: Input,
 }
 
 fn set_row_visible(row: &mut Pack, visible: bool) {
@@ -403,7 +394,6 @@ fn status_ticker(
         note.set_label(&note_text);
     }
     let mut rows = rows;
-    let mut last_home = String::new();
     let mut last_detail = String::new();
 
     let tick = move || {
@@ -418,11 +408,9 @@ fn status_ticker(
             row.hide_row();
         }
 
-        // 信息区：主页地址与补充信息按内容存在与否显示，两项都空则整区折叠。
-        set_row_visible(&mut info.home_row, !view.home_url.is_empty());
+        // 信息区：v1.4 只有补充信息一行，非空才显示；主页地址不再渲染。
         set_row_visible(&mut info.detail_row, !view.detail.is_empty());
-        update_output_tracked(&mut info.home, &mut last_home, &view.home_url);
-        update_output_tracked(&mut info.detail, &mut last_detail, &view.detail);
+        update_input_tracked(&mut info.detail, &mut last_detail, &view.detail);
 
         // 全局按钮启用态：每次刷新按当前地址内容重新判定（v1.2）。
         // 主页地址由空变非空时自动启用，日志目录同理。
@@ -431,8 +419,8 @@ fn status_ticker(
     Arc::new(Mutex::new(tick))
 }
 
-/// 只在文本变化时写回 Output，避免清除用户选中。
-fn update_output_tracked(widget: &mut Output, previous: &mut String, next: &str) {
+/// 只在文本变化时写回 Input，避免清除用户选中与复制内容。
+fn update_input_tracked(widget: &mut Input, previous: &mut String, next: &str) {
     if text_changed(previous.as_str(), next) {
         widget.set_value(next);
         previous.clear();
@@ -503,17 +491,12 @@ pub fn run(config: &LauncherConfig) -> String {
         rows.push(program_row(&config.on_action));
     }
 
-    // 信息区（按需）：主页地址 + 补充信息，两项都空时整区折叠不占位。
-    let (mut home_row, home_out) = status_row("主页地址", "");
-    let (mut detail_row, detail_out) = status_row("补充信息", "");
-    let has_info = !initial.home_url.is_empty() || !initial.detail.is_empty();
-    if !has_info {
-        home_row.hide();
+    // 信息区（按需）：v1.4 只有补充信息一行，普通文本框可选中复制；主页地址不再渲染。
+    let (mut detail_row, detail_out) = info_row("补充信息", "");
+    if initial.detail.is_empty() {
         detail_row.hide();
     }
     let info = InfoArea {
-        home_row,
-        home: home_out,
         detail_row,
         detail: detail_out,
     };
@@ -625,7 +608,8 @@ mod tests {
     }
 
     #[test]
-    fn tracked_output_only_writes_on_change() {
+    fn tracked_input_only_writes_on_change() {
+        // v1.4：文本框只在内容变化时写回，避免清除用户的选中/复制内容。
         let mut previous = String::from("运行中");
         let mut changed = false;
         let next = "运行中";
