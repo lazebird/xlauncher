@@ -1,25 +1,21 @@
-# xlauncher
+# xlauncher — Rust 实现
 
-跨语言的桌面服务管理启动器。各语言实现按分支隔离存放：
+本分支是 xlauncher 的 Rust/FLTK 实现，分支平行并存关系与统一规范见 [`main`](https://github.com/lazebird/xlauncher/tree/main) 分支。
 
-| 分支 | 语言 / 内容 |
-| --- | --- |
-| `main` | 仓库基线（仅 `.gitignore` 与通用资产） |
-| `go` | Go 实现（Fyne GUI） |
-| `rust` | Rust 实现：crate `xlauncher`（FLTK GUI，库 + 系统原语） |
+- 接口契约与 UI 规范以 main 分支为基础，本地副本：[CONTRACT v1](doc/CONTRACT.md)、[UI_SPEC v1](doc/UI_SPEC.md)
+- **Rust 接口使用说明**：[doc/USAGE.md](doc/USAGE.md)
+- 实现说明：[doc/README.md](doc/README.md)
 
-Rust 分支的 crate 供其他项目通过 git 依赖引用（示例）：
+## 快速开始
 
 ```toml
-xlauncher = { git = "https://github.com/lazebird/xlauncher", tag = "v0.1.0" }
+[dependencies]
+xlauncher = { git = "https://github.com/lazebird/xlauncher", branch = "rust" }
 ```
 
-首次构建需联网拉取 git 源与 crates.io 依赖；之后 `Cargo.lock` 锁定 commit，
-离线构建可复现。
+```bash
+cd src && cargo test
+```
 
-## Rust 分支目录
-
-- `src/`：crate 源码（`model` 数据契约、`view` FLTK 渲染、`system` 原生系统操作）
-- `assets/`：构建资源（logo）
-- `scripts/`：质量门禁（`lint.sh` = cargo fmt + clippy pedantic + 复杂度 + 文件规模）
-- `doc/`：设计说明
+窗口由宿主通过 `xlauncher::run(&LauncherConfig)` 启动；进程管理、URL/日志目录打开与退出原因记录
+均由宿主在 `on_action` 回调中完成。

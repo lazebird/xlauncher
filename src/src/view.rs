@@ -1,8 +1,7 @@
-//! FLTK 启动器窗口：只渲染各服务状态与转发按钮意图，不执行业务。
+//! FLTK 启动器窗口：渲染程序状态快照并转发按钮意图，不执行业务。
 //!
-//! 业务页面（影视浏览/搜索/播放）走系统默认浏览器，本窗口不渲染业务（PRD 5.3/7.2）。
-//! 状态刷新通过 FLTK 定时器周期读取共享快照，避免阻塞事件循环。
-//! 每个服务行的启停按钮只作用于本行服务；生产单文件没有独立前端服务，前端行不挂按钮。
+//! UI 文案、状态语义、配色与按钮规则遵循 main 分支 `doc/UI_SPEC.md` v1；
+//! 数据契约见 `doc/CONTRACT.md` v1。`programs` 为空时回退到旧 backend/frontend 字段。
 
 use std::sync::{Arc, Mutex};
 
@@ -11,31 +10,33 @@ use fltk::{
     button::Button,
     enums::{Align, Color, Event, FrameType},
     frame::Frame,
-    group::{Pack, PackType},
+    group::{Group, Pack, PackType},
     image::PngImage,
     output::Output,
     prelude::*,
     window::Window,
 };
 
-use crate::model::{controls_for, tone, Action, LauncherConfig, Service, StatusView};
+use crate::model::{
+    controls_for, label, resolve_state, run_state, tone, Action, LauncherConfig, StatusView,
+};
 
 const POLL_SECS: f64 = 0.4;
 const ROW_BG: Color = Color::from_rgb(248, 248, 248);
-const ROW_W: i32 = 620;
-const LABEL_W: i32 = 88;
-/// 所有按钮统一宽度（文案均为两个字），避免参差不齐。
-const BUTTON_W: i32 = 76;
+const ROW_W: i32 = 600;
+const LABEL_W: i32 = 92;
+const CMD_W: i32 = 110;
+const BUTTON_W: i32 = 62;
 const BUTTON_H: i32 = 26;
-const BUTTON_GROUP_W: i32 = BUTTON_W * 3 + 12;
+const BUTTON_GROUP_W: i32 = BUTTON_W * 4 + 18;
 
-/// 状态色调字符串映射到 FLTK 颜色。
+/// 统一调色板（UI 规范 3）。
 fn tone_color(tone: &str) -> Color {
     match tone {
-        tone::OK => Color::from_rgb(10, 125, 40),
-        tone::WARN => Color::from_rgb(184, 134, 11),
+        tone::OK => Color::from_rgb(76, 175, 80),
+        tone::WARN => Color::from_rgb(255, 152, 0),
         tone::FAIL => Color::from_rgb(176, 0, 32),
-        _ => Color::from_rgb(90, 90, 90),
+        _ => Color::from_rgb(158, 158, 158),
     }
 }
 
@@ -48,7 +49,7 @@ fn display_or<'a>(value: &'a str, fallback: &'a str) -> &'a str {
     }
 }
 
-/// 定时刷新只在文本变化时写回，避免清除用户正在进行的选中。
+/// 只在文本变化时写回，避免清除用户正在进行的选中。
 fn text_changed(previous: &str, next: &str) -> bool {
     previous != next
 }
@@ -61,17 +62,14 @@ fn update_output(widget: &mut Output, previous: &mut String, next: &str) {
     }
 }
 
-/// 渲染一行"标签 + 可选中复制的值"，返回值控件句柄供定时器更新。
-///
-/// 值使用只读 `Output`（FLTK 原生支持鼠标选中、Ctrl+C 与右键复制），
-/// 外观用 `FlatBox` + 窗口底色伪装成标签，不改变原有视觉布局。
-fn status_row(label: &str, initial: &str) -> Output {
+/// 渲染一行"标签 + 可选中复制的值"。
+fn status_row(label_text: &str, initial: &str) -> Output {
     let mut row = Pack::default().with_size(ROW_W, 26);
     row.set_type(PackType::Horizontal);
     row.set_spacing(6);
     let _key = Frame::default()
         .with_size(LABEL_W, 26)
-        .with_label(label)
+        .with_label(label_text)
         .with_align(Align::Inside | Align::Left);
     let mut value = Output::default()
         .with_size(ROW_W - LABEL_W - 6, 26)
@@ -87,24 +85,107 @@ fn status_row(label: &str, initial: &str) -> Output {
 
 type ActionCallback = Arc<dyn Fn(Action) + Send + Sync>;
 
-struct ServiceButtons {
+#[derive(Clone, Copy)]
+struct ProgramEntry<'a> {
+    id: &'a str,
+    cmd: &'a str,
+    state: &'a str,
+    text: &'a str,
+    tone_key: &'a str,
+    url: &'a str,
+}
+
+/// 把旧 backend/frontend 字段转换为统一的程序条目，保持旧宿主可用。
+fn legacy_entries(view: &StatusView) -> Vec<ProgramEntry<'_>> {
+    let has_url = !view.home_url.is_empty();
+    let mut entries = vec![ProgramEntry {
+        id: "backend",
+        cmd: "",
+        state: resolve_state(&view.backend_key),
+        text: if view.backend.is_empty() {
+            crate::model::text_for(resolve_state(&view.backend_key))
+        } else {
+            view.backend.as_str()
+        },
+        tone_key: if view.tone.is_empty() {
+            crate::model::tone_for(resolve_state(&view.backend_key))
+        } else {
+            view.tone.as_str()
+        },
+        url: if has_url { view.home_url.as_str() } else { "" },
+    }];
+    if let Some(frontend_key) = &view.frontend_key {
+        entries.push(ProgramEntry {
+            id: "frontend",
+            cmd: "",
+            state: resolve_state(frontend_key),
+            text: if view.frontend.is_empty() {
+                crate::model::text_for(resolve_state(frontend_key))
+            } else {
+                view.frontend.as_str()
+            },
+            tone_key: if view.tone.is_empty() {
+                crate::model::tone_for(resolve_state(frontend_key))
+            } else {
+                view.tone.as_str()
+            },
+            url: if has_url { view.home_url.as_str() } else { "" },
+        });
+    }
+    entries
+}
+
+fn current_entries(view: &StatusView) -> Vec<ProgramEntry<'_>> {
+    if view.programs.is_empty() {
+        return legacy_entries(view);
+    }
+    view.programs
+        .iter()
+        .map(|p| ProgramEntry {
+            id: p.id.as_str(),
+            cmd: p.cmd.as_str(),
+            state: p.state_key(),
+            text: p.text_value(),
+            tone_key: p.tone_key(),
+            url: p.url.as_str(),
+        })
+        .collect()
+}
+
+struct ProgramButtons {
     start: Button,
     stop: Button,
     restart: Button,
+    open: Button,
 }
 
-/// 一行服务：状态文本 + 本服务专属的启停按钮组。
-struct ServiceRow {
+/// 一行程序：状态指示 + ID + 命令行 + 状态文本 + 本行按钮组。
+struct ProgramRow {
+    outer: Pack,
+    dot: Frame,
+    id_label: Frame,
+    cmd: Frame,
     status: Output,
     group: Pack,
-    buttons: ServiceButtons,
-    shown: Option<(bool, bool, bool)>,
+    buttons: ProgramButtons,
+    current_id: Arc<Mutex<String>>,
+    last_text: String,
+    shown: Option<(bool, bool, bool, bool)>,
     group_shown: Option<bool>,
+    row_shown: Option<bool>,
 }
 
-fn bind_button(mut button: Button, action: Action, on_action: &ActionCallback) {
+fn bind_button(
+    mut button: Button,
+    make_action: fn(String) -> Action,
+    id: Arc<Mutex<String>>,
+    on_action: &ActionCallback,
+) {
     let cb = Arc::clone(on_action);
-    button.set_callback(move |_| cb(action));
+    button.set_callback(move |_| {
+        let value = id.lock().map(|v| v.clone()).unwrap_or_default();
+        cb(make_action(value));
+    });
 }
 
 fn bind_quit_button(mut button: Button, on_action: &ActionCallback) {
@@ -115,24 +196,30 @@ fn bind_quit_button(mut button: Button, on_action: &ActionCallback) {
     });
 }
 
-/// 构造服务行；按钮在 group 打开之后创建，确保挂载到按钮组而非外层行容器。
-fn service_row(
-    label: &str,
-    initial: &str,
-    service: Service,
-    on_action: &ActionCallback,
-) -> ServiceRow {
+/// 构造一行程序。按钮在按钮组打开后创建，确保挂载到组而非外层行容器。
+fn program_row(on_action: &ActionCallback) -> ProgramRow {
     let mut row = Pack::default().with_size(ROW_W, 30);
     row.set_type(PackType::Horizontal);
     row.set_spacing(6);
-    let _key = Frame::default()
+
+    // 圆点放在固定宽度的 Group 内，避免被横向 Pack 拉伸成竖条。
+    let mut dot_holder = Group::default().with_size(20, 30);
+    let mut dot = Frame::default().with_pos(4, 9).with_size(12, 12);
+    dot.set_color(Color::from_rgb(158, 158, 158));
+    dot.set_box(FrameType::FlatBox);
+    dot_holder.end();
+
+    let id_label = Frame::default()
         .with_size(LABEL_W, 30)
-        .with_label(label)
         .with_align(Align::Inside | Align::Left);
+    let cmd = Frame::default()
+        .with_size(CMD_W, 30)
+        .with_align(Align::Inside | Align::Left);
+    let status_w = ROW_W - 20 - LABEL_W - CMD_W - BUTTON_GROUP_W - 18;
     let mut status = Output::default()
-        .with_size(ROW_W - LABEL_W - BUTTON_GROUP_W - 12, 30)
+        .with_size(status_w, 30)
         .with_align(Align::Inside | Align::Left);
-    status.set_value(initial);
+    status.set_value("");
     status.set_readonly(true);
     status.set_frame(FrameType::FlatBox);
     status.set_color(ROW_BG);
@@ -143,30 +230,111 @@ fn service_row(
     group.set_spacing(6);
     let start = Button::default()
         .with_size(BUTTON_W, BUTTON_H)
-        .with_label("启动");
+        .with_label(label::START);
     let stop = Button::default()
         .with_size(BUTTON_W, BUTTON_H)
-        .with_label("停止");
+        .with_label(label::STOP);
     let restart = Button::default()
         .with_size(BUTTON_W, BUTTON_H)
-        .with_label("重启");
+        .with_label(label::RESTART);
+    let open = Button::default()
+        .with_size(BUTTON_W, BUTTON_H)
+        .with_label(label::OPEN);
     group.end();
     row.end();
 
-    bind_button(start.clone(), Action::Start(service), on_action);
-    bind_button(stop.clone(), Action::Stop(service), on_action);
-    bind_button(restart.clone(), Action::Restart(service), on_action);
+    let current_id = Arc::new(Mutex::new(String::new()));
+    bind_button(
+        start.clone(),
+        Action::Start,
+        Arc::clone(&current_id),
+        on_action,
+    );
+    bind_button(
+        stop.clone(),
+        Action::Stop,
+        Arc::clone(&current_id),
+        on_action,
+    );
+    bind_button(
+        restart.clone(),
+        Action::Restart,
+        Arc::clone(&current_id),
+        on_action,
+    );
+    bind_button(open.clone(), Action::Open, current_id.clone(), on_action);
 
-    ServiceRow {
+    ProgramRow {
+        outer: row,
+        dot,
+        id_label,
+        cmd,
         status,
         group,
-        buttons: ServiceButtons {
+        buttons: ProgramButtons {
             start,
             stop,
             restart,
+            open,
         },
+        current_id,
+        last_text: String::new(),
         shown: None,
         group_shown: None,
+        row_shown: None,
+    }
+}
+
+impl ProgramRow {
+    fn apply(&mut self, entry: &ProgramEntry<'_>) {
+        self.show_row();
+        if let Ok(mut id) = self.current_id.lock() {
+            *id = entry.id.to_string();
+        }
+        self.id_label.set_label(entry.id);
+        self.cmd.set_label(entry.cmd);
+        if text_changed(&self.last_text, entry.text) {
+            self.status.set_value(entry.text);
+            self.last_text.clear();
+            self.last_text.push_str(entry.text);
+        }
+        let color = tone_color(entry.tone_key);
+        self.status.set_text_color(color);
+        self.dot.set_color(color);
+        self.dot.redraw();
+
+        let controls = controls_for(entry.state, !entry.url.is_empty());
+        let next = (
+            controls.start,
+            controls.stop,
+            controls.restart,
+            controls.open,
+        );
+        if self.shown != Some(next) {
+            set_visible(&mut self.buttons.start, next.0);
+            set_visible(&mut self.buttons.stop, next.1);
+            set_visible(&mut self.buttons.restart, next.2);
+            set_visible(&mut self.buttons.open, next.3);
+            self.shown = Some(next);
+        }
+    }
+
+    fn show_row(&mut self) {
+        if self.row_shown != Some(true) {
+            self.outer.show();
+            self.row_shown = Some(true);
+        }
+        if self.group_shown != Some(true) {
+            self.group.show();
+            self.group_shown = Some(true);
+        }
+    }
+
+    fn hide_row(&mut self) {
+        if self.row_shown != Some(false) {
+            self.outer.hide();
+            self.row_shown = Some(false);
+        }
     }
 }
 
@@ -178,121 +346,118 @@ fn set_visible(button: &mut Button, visible: bool) {
     }
 }
 
-/// 按本服务的状态键同步按钮组；`None` 表示无独立服务，整组隐藏。
-fn sync_row(key: Option<&str>, row: &mut ServiceRow) {
-    let Some(key) = key else {
-        if row.group_shown != Some(false) {
-            row.group.hide();
-            row.group_shown = Some(false);
-        }
-        return;
-    };
-    if row.group_shown != Some(true) {
-        row.group.show();
-        row.group_shown = Some(true);
-    }
-    let controls = controls_for(key);
-    let next = (controls.start, controls.stop, controls.restart);
-    if row.shown != Some(next) {
-        set_visible(&mut row.buttons.start, next.0);
-        set_visible(&mut row.buttons.stop, next.1);
-        set_visible(&mut row.buttons.restart, next.2);
-        row.shown = Some(next);
-    }
-}
-
-struct StatusOutputs {
-    backend: ServiceRow,
-    frontend: ServiceRow,
-    url: Output,
-    detail: Output,
-}
-
-/// 构造状态刷新回调：只在内容变化时写回，避免清除用户选中内容。
+/// 构造定时刷新回调：只更新展示与按钮可见性，不触碰业务状态。
 fn status_ticker(
     config: &LauncherConfig,
-    outputs: StatusOutputs,
+    rows: Vec<ProgramRow>,
+    url: Output,
+    detail: Output,
+    mut summary: Frame,
 ) -> Arc<Mutex<dyn FnMut() + Send>> {
     let status = Arc::clone(&config.status);
-    let refresh = move || -> StatusView {
-        match status.lock() {
-            Ok(v) => v.clone(),
-            Err(_) => StatusView::new(),
-        }
-    };
-    let StatusOutputs {
-        mut backend,
-        mut frontend,
-        mut url,
-        mut detail,
-    } = outputs;
-    let mut last_backend = String::new();
-    let mut last_frontend = String::new();
+    let home_hint = config.home_hint.clone();
+    let mut rows = rows;
+    let mut url = url;
+    let mut detail = detail;
     let mut last_url = String::new();
     let mut last_detail = String::new();
-    let home_hint = config.home_hint.clone();
-    let tick = {
-        let refresh = Arc::new(Mutex::new(refresh));
-        move || {
-            let view = (refresh
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner))();
-            update_output(&mut backend.status, &mut last_backend, &view.backend);
-            backend.status.set_text_color(tone_color(&view.tone));
-            update_output(&mut frontend.status, &mut last_frontend, &view.frontend);
-            // 地址为空（服务未就绪/已停止）时回到提示语，避免显示失效地址。
-            update_output(
-                &mut url,
-                &mut last_url,
-                display_or(&view.home_url, &home_hint),
-            );
-            update_output(&mut detail, &mut last_detail, &view.detail);
-            sync_row(Some(&view.backend_key), &mut backend);
-            sync_row(view.frontend_key.as_deref(), &mut frontend);
+    let mut last_summary = String::new();
+
+    let tick = move || {
+        let view = status
+            .lock()
+            .map(|v| v.clone())
+            .unwrap_or_else(|_| StatusView::new());
+        let entries = current_entries(&view);
+        for (row, entry) in rows.iter_mut().zip(entries.iter()) {
+            row.apply(entry);
+        }
+        for row in rows.iter_mut().skip(entries.len()) {
+            row.hide_row();
+        }
+
+        update_output(
+            &mut url,
+            &mut last_url,
+            display_or(&view.home_url, &home_hint),
+        );
+        update_output(&mut detail, &mut last_detail, &view.detail);
+
+        let running = entries
+            .iter()
+            .filter(|e| e.state == run_state::RUNNING)
+            .count();
+        let next_summary = if entries.is_empty() {
+            "未配置程序".to_string()
+        } else {
+            format!("{running} / {} 运行中", entries.len())
+        };
+        if text_changed(&last_summary, &next_summary) {
+            summary.set_label(&next_summary);
+            last_summary = next_summary;
         }
     };
     Arc::new(Mutex::new(tick))
 }
 
-/// 运行启动器窗口，返回退出原因文本。窗口关闭或点"退出"都会结束事件循环。
+/// 运行启动器窗口，返回退出原因文本。
 #[must_use]
 pub fn run(config: &LauncherConfig) -> String {
     let _app = app::App::default().with_scheme(app::Scheme::Gtk);
 
+    let title = config.title.as_str();
+    let title = if title.is_empty() { "xlauncher" } else { title };
     let mut wind = Window::default()
-        .with_size(660, 300)
+        .with_size(640, 400)
         .center_screen()
-        .with_label(&config.title);
+        .with_label(title);
     wind.set_color(ROW_BG);
-    // 图标由调用方通过 config.icon 注入；None 时不设置窗口图标。
     if let Some(icon_bytes) = &config.icon {
         if let Ok(icon) = PngImage::from_data(icon_bytes) {
             wind.set_icon(Some(icon));
         }
     }
 
-    let mut body = Pack::default().with_size(ROW_W, 260).with_pos(20, 20);
-    body.set_spacing(8);
-
-    let on_action = &config.on_action;
-    let mut outputs = StatusOutputs {
-        backend: service_row("后端服务", "启动中", Service::Backend, on_action),
-        frontend: service_row("前端服务", "-", Service::Frontend, on_action),
-        url: status_row("主页地址", &config.home_hint),
-        detail: status_row("补充信息", ""),
+    let initial = config
+        .status
+        .lock()
+        .map(|v| v.clone())
+        .unwrap_or_else(|_| StatusView::new());
+    let row_count = if initial.programs.is_empty() {
+        2
+    } else {
+        initial.programs.len().max(2)
     };
+
+    let mut body = Pack::default().with_size(ROW_W, 300).with_pos(20, 20);
+    body.set_spacing(8);
+    let mut rows = Vec::with_capacity(row_count);
+    for _ in 0..row_count {
+        rows.push(program_row(&config.on_action));
+    }
+    let url = status_row("主页地址", &config.home_hint);
+    let detail = status_row("补充信息", "");
+    let summary = Frame::default()
+        .with_size(ROW_W, 24)
+        .with_align(Align::Inside | Align::Left);
 
     let mut quick = Pack::default().with_size(ROW_W, 32);
     quick.set_type(PackType::Horizontal);
     quick.set_spacing(6);
-    let but_home = Button::default().with_size(BUTTON_W, 32).with_label("主页");
-    let but_logs = Button::default().with_size(BUTTON_W, 32).with_label("日志");
-    let but_quit = Button::default().with_size(BUTTON_W, 32).with_label("退出");
+    let but_home = Button::default()
+        .with_size(BUTTON_W, 32)
+        .with_label(label::HOME);
+    let but_logs = Button::default()
+        .with_size(BUTTON_W, 32)
+        .with_label(label::LOGS);
+    let but_quit = Button::default()
+        .with_size(BUTTON_W, 32)
+        .with_label(label::QUIT);
     quick.end();
 
     let mut note = Frame::default()
         .with_size(ROW_W, 26)
-        .with_label("状态文本可选中后按 Ctrl+C 复制；业务页面请在系统默认浏览器中访问。");
+        .with_label(label::COPY_HINT);
     note.set_label_color(Color::from_rgb(110, 110, 110));
     note.set_label_size(11);
 
@@ -309,19 +474,29 @@ pub fn run(config: &LauncherConfig) -> String {
         }
     });
 
-    // 全局按钮回调：只转发意图，耗时业务由 on_action 的调用方放到后台线程。
-    bind_button(but_home, Action::OpenHome, on_action);
-    bind_button(but_logs, Action::OpenLogs, on_action);
-    bind_quit_button(but_quit, on_action);
+    bind_button(
+        but_home,
+        |_| Action::OpenHome,
+        Arc::new(Mutex::new(String::new())),
+        &config.on_action,
+    );
+    bind_button(
+        but_logs,
+        |_| Action::OpenLogs,
+        Arc::new(Mutex::new(String::new())),
+        &config.on_action,
+    );
+    bind_quit_button(but_quit, &config.on_action);
 
     // 首帧前同步一次，避免按钮在首个定时器触发前显示错误状态。
     if let Ok(view) = config.status.lock() {
-        sync_row(Some(&view.backend_key), &mut outputs.backend);
-        sync_row(view.frontend_key.as_deref(), &mut outputs.frontend);
+        let entries = current_entries(&view);
+        for (row, entry) in rows.iter_mut().zip(entries.iter()) {
+            row.apply(entry);
+        }
     }
 
-    // 状态定时刷新：读取共享快照，仅更新展示与按钮可见性，不触碰业务状态。
-    let ticker = status_ticker(config, outputs);
+    let ticker = status_ticker(config, rows, url, detail, summary);
     arm_timer(ticker);
 
     wind.show();
@@ -330,7 +505,7 @@ pub fn run(config: &LauncherConfig) -> String {
     "用户在启动器窗口退出或关闭窗口".to_string()
 }
 
-/// 注册一次状态刷新定时器，并在每次触发后重新注册，形成周期轮询。
+/// 注册状态刷新定时器，每次触发后重新注册，形成周期轮询。
 fn arm_timer(ticker: Arc<Mutex<dyn FnMut() + Send>>) {
     app::add_timeout3(POLL_SECS, move |_| {
         if let Ok(mut t) = ticker.lock() {
@@ -359,7 +534,7 @@ mod tests {
 
     #[test]
     fn empty_home_url_falls_back_to_hint() {
-        let hint = "服务启动后显示地址";
+        let hint = label::HOME_HINT;
         assert_eq!(display_or("", hint), hint);
         assert_eq!(
             display_or("http://127.0.0.1:4040", hint),

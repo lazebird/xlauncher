@@ -7,6 +7,9 @@
 //! 本 crate 不感知状态来自进程内 runtime 还是状态文件，调用方通过
 //! `LauncherConfig` 注入状态快照与按钮回调，便于多种宿主（生产单文件、
 //! dev 编排器）复用同一套窗口。
+//!
+//! 对外参数、状态语义与 UI 规范以 main 分支的 `doc/CONTRACT.md` v1 和
+//! `doc/UI_SPEC.md` v1 为基础；rust 分支特有的用法见 `doc/USAGE.md`。
 
 pub mod model;
 pub mod system;
