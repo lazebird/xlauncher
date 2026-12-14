@@ -52,10 +52,10 @@ func newProgramCard(prog ProgramStatus, cfg Config) *programCard {
 	restart := widget.NewButtonWithIcon(LabelRestart, theme.MediaReplayIcon(), dispatch(ActionRestart, cfg.OnRestart))
 	open := widget.NewButtonWithIcon(LabelOpen, theme.NavigateNextIcon(), dispatch(ActionOpen, cfg.OnOpen))
 
-	top := container.NewHBox(dot, title, layout.NewSpacer(), label)
-	mid := container.NewHBox(cmdL, layout.NewSpacer())
+	// 单行栅格与 main 分支 UI_SPEC 4.2 对齐：圆点 → ID → 命令行 → 状态文本 → 按钮组。
+	top := container.NewHBox(dot, title, cmdL, layout.NewSpacer(), label)
 	btm := container.NewHBox(layout.NewSpacer(), start, stop, restart, open)
-	inner := container.NewVBox(top, mid, detail, btm)
+	inner := container.NewVBox(top, detail, btm)
 
 	bg := canvas.NewRectangle(color.White)
 	bg.CornerRadius = 8
