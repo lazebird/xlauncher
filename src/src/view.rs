@@ -1,7 +1,7 @@
 //! FLTK 启动器窗口：渲染程序状态快照并转发按钮意图，不执行业务。
 //!
-//! UI 文案、状态语义、配色与按钮规则遵循 main 分支 `doc/UI_SPEC.md` v1.1；
-//! 数据契约见 `doc/CONTRACT.md` v1.1。`programs` 为空时回退到旧 backend/frontend 字段。
+//! UI 文案、状态语义、配色与按钮规则遵循 main 分支 `doc/UI_SPEC.md` v1.2；
+//! 数据契约见 `doc/CONTRACT.md` v1.2。`programs` 为空时回退到旧 backend/frontend 字段。
 
 use std::sync::{Arc, Mutex};
 
@@ -343,12 +343,51 @@ fn set_row_visible(row: &mut Pack, visible: bool) {
     }
 }
 
-/// 构造定时刷新回调：只更新展示与按钮可见性，不触碰业务状态。
+/// 全局按钮的动态启用态控制（UI 规范 v1.2：每次刷新重新判定）。
+/// Button 的 clone 共享同一底层控件，故可把副本交给 ticker 控制启用态。
+struct ActionBarControls {
+    home: Button,
+    logs: Button,
+    log_dir_enabled: bool,
+    home_last: Option<bool>,
+    logs_last: Option<bool>,
+}
+
+/// 全局按钮启用态的纯判定（UI 规范 v1.2）：地址内容非空即启用。
+fn home_enabled(home_url: &str) -> bool {
+    !home_url.is_empty()
+}
+
+fn logs_enabled(log_dir: &std::ffi::OsStr) -> bool {
+    !log_dir.is_empty()
+}
+
+impl ActionBarControls {
+    fn apply(&mut self, home_enabled: bool) {
+        set_enabled_tracked(&mut self.home, home_enabled, &mut self.home_last);
+        set_enabled_tracked(&mut self.logs, self.log_dir_enabled, &mut self.logs_last);
+    }
+}
+
+/// 只在启用态变化时调用 activate/deactivate，避免无谓重绘。
+fn set_enabled_tracked(button: &mut Button, enabled: bool, last: &mut Option<bool>) {
+    if *last != Some(enabled) {
+        if enabled {
+            button.activate();
+        } else {
+            button.deactivate();
+        }
+        *last = Some(enabled);
+    }
+}
+
+/// 构造定时刷新回调：只更新展示、按钮可见性与全局按钮启用态，不触碰业务状态。
 fn status_ticker(
     config: &LauncherConfig,
     rows: Vec<ProgramRow>,
     mut info: InfoArea,
     mut note: Frame,
+    mut bar: ActionBarControls,
 ) -> Arc<Mutex<dyn FnMut() + Send>> {
     let status = Arc::clone(&config.status);
     let note_text = config.note.clone();
@@ -377,6 +416,10 @@ fn status_ticker(
         set_row_visible(&mut info.detail_row, !view.detail.is_empty());
         update_output_tracked(&mut info.home, &mut last_home, &view.home_url);
         update_output_tracked(&mut info.detail, &mut last_detail, &view.detail);
+
+        // 全局按钮启用态：每次刷新按当前地址内容重新判定（v1.2）。
+        // 主页地址由空变非空时自动启用，日志目录同理。
+        bar.apply(home_enabled(&view.home_url));
     };
     Arc::new(Mutex::new(tick))
 }
@@ -470,6 +513,14 @@ pub fn run(config: &LauncherConfig) -> String {
 
     // 全局操作栏：主页 → 日志 → 弹性间隔 → 退出（退出靠右）。
     let (but_home, but_logs, but_quit) = build_action_bar(&initial, config);
+    // 保留一份按钮引用交给 ticker，用于按内容变化动态更新启用态（v1.2）。
+    let bar = ActionBarControls {
+        home: but_home.clone(),
+        logs: but_logs.clone(),
+        log_dir_enabled: logs_enabled(config.log_dir.as_os_str()),
+        home_last: None,
+        logs_last: None,
+    };
 
     // 提示行（按需）：note 非空才显示，灰色小字。
     let mut note = Frame::default().with_size(ROW_W, 26);
@@ -514,7 +565,7 @@ pub fn run(config: &LauncherConfig) -> String {
         }
     }
 
-    let ticker = status_ticker(config, rows, info, note);
+    let ticker = status_ticker(config, rows, info, note, bar);
     arm_timer(ticker);
 
     wind.show();
@@ -548,6 +599,15 @@ mod tests {
         assert!(!text_changed("运行中", "运行中"));
         assert!(text_changed("运行中", "失败"));
         assert!(!text_changed("", ""));
+    }
+
+    #[test]
+    fn global_buttons_follow_address_presence() {
+        // v1.2：启用态由内容决定——空则禁用，非空则启用（且每次刷新可重新判定）。
+        assert!(!home_enabled(""));
+        assert!(home_enabled("http://127.0.0.1:4040"));
+        assert!(!logs_enabled(std::ffi::OsStr::new("")));
+        assert!(logs_enabled(std::ffi::OsStr::new("data")));
     }
 
     #[test]
