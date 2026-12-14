@@ -17,7 +17,7 @@
 ## 消费方式
 
 ```toml
-xlauncher = { git = "https://github.com/lazebird/xlauncher", branch = "rust" }
+xlauncher = { git = "https://github.com/lazebird/xlauncher", branch = "main" }
 ```
 
 - 首次构建需联网（clone git 源 + 拉 crates.io 依赖）；`Cargo.lock` 锁定具体提交，

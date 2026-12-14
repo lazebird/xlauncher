@@ -84,7 +84,7 @@ Cargo 自动定位 `src/Cargo.toml` 中的 `xlauncher` crate。提交 `Cargo.loc
 | `vX.Y.Z` | `main` | 统一主线版本（两端 + 样例 + 契约） | `v0.3.0` |
 | `go/vX.Y.Z` | `main` 中的 Go 部分（历史兼容） | Go 实现版本 | `go/v0.3.0` |
 | `rust/vX.Y.Z` | `main` 中的 Rust 部分（历史兼容） | Rust crate 版本 | `rust/v0.3.0` |
-| `spec-vX.Y.Z` | `main` | 契约 / UI 规范版本 | `spec-v1.5.0` |
+| `spec-vX.Y.Z` | `main` | 契约 / UI 规范版本 | `spec-v1.9.0` |
 
 - 打 tag 时同步把 `src/Cargo.toml`（经 `[workspace.package]`）的 `version` 改为该版本号。
 - 旧 tag 保留但标注"早期单分支结构、仅 Rust、不含 Go"。

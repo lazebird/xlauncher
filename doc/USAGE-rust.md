@@ -16,7 +16,7 @@ Go 额外自带进程池和 `xlauncher.Run` 顶层入口。
 
 ```toml
 [dependencies]
-xlauncher = { git = "https://github.com/lazebird/xlauncher", branch = "rust" }
+xlauncher = { git = "https://github.com/lazebird/xlauncher", branch = "main" }
 ```
 
 首构建需联网拉取 git 源与 crates.io 依赖；`Cargo.lock` 锁定具体提交，之后可离线复现。
