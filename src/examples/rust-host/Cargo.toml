@@ -5,4 +5,4 @@ edition = "2021"
 publish = false
 
 [dependencies]
-xlauncher = { path = "../.." }
+xlauncher = { git = "https://github.com/lazebird/xlauncher", branch = "rust" }

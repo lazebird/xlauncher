@@ -1,23 +1,26 @@
 # xlauncher
 
-跨语言的桌面服务管理启动器窗口。本仓库在 `main` 分支下**统一存放** Go/Fyne 与 Rust/FLTK 两套实现、
-双版本样例与共同遵循的接口契约与 UI 规范。同一份业务场景定义可编译出 Go / Rust 两个版本，
-打开后界面与功能几乎一致；所有实现与样例可在 `main` 下一次构建、统一验证。
+跨语言桌面服务管理启动器窗口的**样例与规范仓库**。本 `main` 分支只保留共享样例与权威规范，
+**不内联任何启动器实现**——Go/Fyne 实现在 [`go`](https://github.com/lazebird/xlauncher/tree/go) 分支，
+Rust/FLTK 实现在 [`rust`](https://github.com/lazebird/xlauncher/tree/rust) 分支。
+样例通过分支依赖引用对应实现，用同一份 `scenarios.txt` 验证两端界面与功能一致（均遵循 UI 规范 v1.9）。
+
+> **分支定位（勿混淆）**：`main` = 样例 + 契约/UI 规范（本分支）；`go` = Go/Fyne 启动器实现；
+> `rust` = Rust/FLTK 启动器实现（LunaTV 等项目依赖此分支）。三条分支长期并存，不是主线与特性分支的关系。
+> 启动器实现代码与版本演进（含 v1.6–v1.9 UI）在 `go` / `rust` 分支维护；`main` 只消费它们做样例验证。
 
 ## 目录结构
 
 | 路径 | 内容 |
 | --- | --- |
-| `src/lib/`、`src/app/`、`go.mod` | Go 实现：契约视图层 + 进程池 + 单进程启动器 |
 | `src/examples/scenarios.txt` | **共享场景定义**：Go 与 Rust 宿主读取的单一事实来源 |
-| `src/examples/go-host/` | Go 统一样例宿主：读共享场景 + 库自带进程池 |
-| `src/examples/rust-host/` | Rust 统一样例宿主：读共享场景 + 自实现进程编排 |
+| `src/examples/go-host/` | Go 统一样例宿主：读共享场景，依赖 `@go` 分支启动器 |
+| `src/examples/rust-host/` | Rust 统一样例宿主：读共享场景，依赖 `@rust` 分支启动器 |
 | `src/examples/01-node-service/` 等 | 历史独立示例：内嵌二进制的单文件分发形态 |
-| `Cargo.toml`、`src/Cargo.toml`、`src/src/` | Rust 实现：可嵌入的 FLTK 窗口库 crate |
-| `doc/` | 统一契约、UI 规范、发布策略与各实现/样例使用说明 |
-| `scripts/` | 两端构建脚本与**统一测试脚本** `test-all.sh` |
+| `doc/` | 统一契约、UI 规范与各实现/样例使用说明 |
+| `scripts/` | 样例构建脚本与**统一验证脚本** `test-all.sh` |
 
-`go` / `rust` 分支仍保留为历史平行分支；`main` 是当前统一的开发主线，包含两端完整代码与样例。
+启动器实现不在本分支：`src/lib/` + `src/app/`（Go）见 `go` 分支，`src/src/`（Rust）见 `rust` 分支。
 
 ## 统一契约
 
@@ -35,43 +38,36 @@
 ## 快速开始
 
 ```bash
-# 统一验证（格式 / 静态检查 / 单元测试 / 编译 / 双端场景一致性，详见 scripts/test-all.sh）
+# 样例统一验证（格式 / vet / test / 双端构建 / 共享场景一致性，详见 scripts/test-all.sh）
 bash scripts/test-all.sh
 
-# 一次编译 Go / Rust 双版本宿主 + 共用服务二进制（dist/example-go-host、dist/example-rust-host）
+# 编译 Go / Rust 双版本样例宿主 + 共用服务二进制（dist/example-go-host、dist/example-rust-host）
 bash scripts/build-all.sh
 
-# 同一用例分别打开两个版本（界面/功能几乎一致）
+# 同一用例分别打开两个版本（界面/功能一致）
 ./dist/example-go-host    multi-app dist/scenarios.txt
 ./dist/example-rust-host  multi-app dist/scenarios.txt
 ```
 
-## 消费方式
+## 启动器依赖方式
+
+样例按语言引用对应实现分支；本仓库不提供可直接 `go get @main` / `branch="main"` 的启动器库。
 
 ```bash
-# Go：库代码在 src/lib 子包
-go get github.com/lazebird/xlauncher/src/lib@main
+# Go：样例经 go.mod 依赖 @go 分支
+go get github.com/lazebird/xlauncher/src/lib@go
 ```
 
 ```toml
-# Rust：workspace 根在仓库根，crate 位于 src/
-xlauncher = { git = "https://github.com/lazebird/xlauncher", branch = "main" }
+# Rust：样例 Cargo.toml 依赖 @rust 分支
+xlauncher = { git = "https://github.com/lazebird/xlauncher", branch = "rust" }
 ```
 
-细节见 [Go 使用说明](doc/USAGE-go.md)、[Rust 使用说明](doc/USAGE-rust.md) 与 [版本与发布策略](doc/RELEASE.md)。
+实现细节与消费方式见 [go 分支](https://github.com/lazebird/xlauncher/tree/go)、
+[rust 分支](https://github.com/lazebird/xlauncher/tree/rust) 的 README 与 [版本与发布策略](doc/RELEASE.md)。
 
-## 使用说明索引
+## 说明文档索引
 
-- [统一使用说明](doc/USAGE.md) — 参数对照与样例选择
-- [Go 使用说明](doc/USAGE-go.md) — Go 特有的 API、字段与构建
-- [Rust 使用说明](doc/USAGE-rust.md) — Rust crate 特有用法与退出留痕
-- [Rust 实现说明](doc/RUST-IMPLEMENTATION.md) — 模块划分与设计说明
+- [样例使用说明](doc/USAGE.md) — 参数对照、场景选择与样例构建
 - [样例设计评审](doc/example-design-review.md) — 各样例的设计背景
-
-## 设计原则
-
-1. **窗口不渲染业务页面**：主页与业务页面交由系统默认浏览器打开。
-2. **状态与展示分离**：状态键是机器契约，中文文案只用于展示。
-3. **视图层不执行耗时操作**：按钮意图通过回调外发给宿主，由宿主放到后台执行。
-4. **退出路径留痕**：所有退出原因必须记录日志，便于 GUI 子系统无控制台时排障。
-5. **图标由调用方注入**：库不内嵌品牌资源。
+- [接口契约 v1.6](doc/CONTRACT.md) / [UI 规范 v1.9](doc/UI_SPEC.md) — 两端实现共同遵循的规范

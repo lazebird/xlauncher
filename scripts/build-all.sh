@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# xlauncher 全量编译：基于同一份共享场景定义（src/examples/scenarios.txt），
-# 编译 Go 与 Rust 两个版本的宿主程序，并准备两端共用的服务二进制。
-# 同一用例用两个宿主打开后，界面与功能一致（均遵循 UI_SPEC v1.5）。
+# xlauncher 样例全量编译。
+# 本分支（main）只保留样例与契约/UI 规范，启动器实现在 go / rust 分支：
+#   - Go 样例经 go.mod 的 @go 分支依赖解析启动器库
+#   - Rust 样例（rust-host）经 Cargo.toml 的 branch=rust 依赖解析
+# 同一份 src/examples/scenarios.txt 在两端打开后界面与功能一致（均遵循 UI_SPEC v1.9）。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -15,17 +17,11 @@ case "$(uname -s)" in
   *)                    EXT=;     LDFLAGS="-s -w";              NODE_BIN=node    ;;
 esac
 
-echo "=== xlauncher: 全量编译（Go + Rust 双版本）==="
+echo "=== xlauncher 样例编译（启动器来自 go / rust 分支）==="
 
-echo "--- [1/6] Go 核心库 + 单进程二进制 ---"
-go build ./src/lib/...
-mkdir -p dist
-go build -ldflags="${LDFLAGS}" -o "dist/xlauncher${EXT}" ./src/app
-
-echo "--- [2/6] 准备两端共用的服务二进制 dist/services/ ---"
+echo "--- [1/4] 准备两端共用的服务二进制 dist/services/ ---"
 SERVICES=dist/services
 mkdir -p "$SERVICES/server"
-# Node 运行时：优先用本地缓存，其次从内嵌 gz 解压（不联网）。
 if [ -f ".cache/node/node-linux-x64" ]; then
   cp ".cache/node/node-linux-x64" "$SERVICES/${NODE_BIN}"
 elif [ -f "src/examples/01-node-service/node-linux-x64.gz" ]; then
@@ -39,20 +35,15 @@ go build -o "$SERVICES/go-api${EXT}"  ./src/examples/02-go-service/server
 go build -o "$SERVICES/backend${EXT}" ./src/examples/03-multi-app/backend
 go build -o "$SERVICES/web${EXT}"     ./src/examples/03-multi-app/web
 
-echo "--- [3/6] 复制共享场景定义到 dist/ ---"
+echo "--- [2/4] 复制共享场景定义到 dist/ ---"
 cp src/examples/scenarios.txt dist/scenarios.txt
 
-echo "--- [4/6] Go 统一样例宿主 ---"
+echo "--- [3/4] Go 统一样例宿主（依赖 @go 分支启动器）---"
 go build -ldflags="${LDFLAGS}" -o "dist/example-go-host${EXT}" ./src/examples/go-host
 
-echo "--- [5/6] Rust 统一样例宿主 ---"
-cargo build --offline -p rust-host
-cp target/debug/rust-host "dist/example-rust-host${EXT}"
-
-echo "--- [6/6] 历史独立示例（保留） ---"
-bash src/examples/01-node-service/build.sh
-bash src/examples/02-go-service/build.sh
-bash src/examples/03-multi-app/build.sh
+echo "--- [4/4] Rust 统一样例宿主（依赖 @rust 分支启动器）---"
+(cd src/examples/rust-host && cargo build)
+cp src/examples/rust-host/target/debug/rust-host "dist/example-rust-host${EXT}"
 
 echo ""
 echo "=== 输出 ==="

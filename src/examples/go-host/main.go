@@ -15,7 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/lazebird/xlauncher/src/examples/go-host/scenario"
+	"github.com/lazebird/xlauncher-examples/src/examples/go-host/scenario"
 	xlauncher "github.com/lazebird/xlauncher/src/lib"
 	"github.com/lazebird/xlauncher/src/lib/config"
 )

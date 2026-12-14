@@ -20,3 +20,7 @@ src/examples/01-node-service/node-*.gz
 Thumbs.db
 *.swp
 *.swo
+
+# Rust 样例独立 crate 的构建产物
+src/examples/rust-host/target/
+src/examples/rust-host/Cargo.lock
