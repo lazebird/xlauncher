@@ -1,2 +1,9 @@
-target/
-Cargo.lock
+# 编辑器 / 操作系统
+.DS_Store
+Thumbs.db
+*.swp
+
+# 本地构建产物
+dist/
+output/
+data/
