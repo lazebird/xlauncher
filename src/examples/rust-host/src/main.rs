@@ -1,106 +1,69 @@
-//! Rust 样例宿主：以 `xlauncher::run` 驱动的双服务窗口。
+//! Rust 统一样例宿主：读取 Go/Rust 共用的 scenarios.txt，构造状态快照与回调，
+//! 调用 `xlauncher::run`。子进程由本宿主的 `runtime` 模块真实管理，功能与 Go 版对齐。
 //!
-//! 与 Go 自带进程池的样例不同，这里由宿主持有共享状态快照，在 `on_action`
-//! 回调中处理按钮意图。为便于无外部依赖地演示，启停只推进状态快照，不启动
-//! 真实进程；接入真实服务时把 `spawn_transition` 替换为进程管理调用即可。
+//! 用法：
 //!
-//! 所有退出路径均通过 `append_exit_reason` 留痕（工程约束）。
+//!   rust-host [--print] [--services <dir>] [scenario] [scenarios.txt]
+//!
+//!   --print      仅打印解析后的规范字段（用于与 Go 宿主对比逻辑一致性）
+//!   --services   服务二进制目录，默认取环境变量 `XLAUNCHER_SERVICES_DIR` 或 `dist/services`
+//!
+//! 所有退出路径通过 `append_exit_reason` 留痕（工程约束）。
 
+mod runtime;
+mod scenario;
+
+use std::env;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
 
-use xlauncher::model::{run_state, Action, LauncherConfig, ProgramView, StatusView};
+use xlauncher::model::{Action, LauncherConfig, StatusView};
 use xlauncher::system::{append_exit_reason, open_browser, open_path};
 
+use runtime::Runtime;
+
 const LOG_DIR: &str = "data";
-const TRANSITION_MS: u64 = 600;
 
-/// 首帧状态快照：后端运行中、前端已停止。程序行数量按此快照确定。
-#[must_use]
-fn initial_view() -> StatusView {
-    StatusView {
-        programs: vec![
-            ProgramView {
-                id: "backend".to_string(),
-                cmd: "./backend --port 4103".to_string(),
-                state: run_state::RUNNING.to_string(),
-                url: "http://127.0.0.1:4103".to_string(),
-                ..ProgramView::default()
-            },
-            ProgramView {
-                id: "frontend".to_string(),
-                cmd: "./web --port 4104".to_string(),
-                state: run_state::STOPPED.to_string(),
-                url: "http://127.0.0.1:4104".to_string(),
-                ..ProgramView::default()
-            },
-        ],
-        home_url: "http://127.0.0.1:4104".to_string(),
-        detail: "rust-host 样例：按钮回调推进状态快照，可换成真实进程管理。".to_string(),
-        ..StatusView::new()
+fn default_scenario_file() -> PathBuf {
+    if let Ok(env_path) = env::var("XLAUNCHER_SCENARIOS") {
+        return PathBuf::from(env_path);
     }
-}
-
-/// 更新指定程序的状态键；找不到 ID 时静默忽略。
-fn set_state(status: &Arc<Mutex<StatusView>>, id: &str, state: &str) {
-    if let Ok(mut view) = status.lock() {
-        if let Some(program) = view.programs.iter_mut().find(|p| p.id == id) {
-            program.state = state.to_string();
+    if let Ok(exe) = env::current_exe() {
+        if let Some(parent) = exe.parent() {
+            let candidate = parent.join("scenarios.txt");
+            if candidate.exists() {
+                return candidate;
+            }
         }
     }
+    PathBuf::from("scenarios.txt")
 }
 
-/// 模拟一次带中间态的启停：先写入 transient，再在后台线程写入最终态。
-/// 真实宿主应在这里启动/停止子进程，并把就绪结果写回快照。
-fn spawn_transition(
+fn services_dir() -> PathBuf {
+    match env::var("XLAUNCHER_SERVICES_DIR") {
+        Ok(dir) => PathBuf::from(dir),
+        Err(_) => PathBuf::from("dist/services"),
+    }
+}
+
+/// 构造动作回调：耗时操作放后台线程，不阻塞 FLTK 事件循环。
+fn action_handler(
+    rt: Arc<Runtime>,
     status: Arc<Mutex<StatusView>>,
-    id: String,
-    transient: &'static str,
-    final_state: &'static str,
-) {
-    set_state(&status, &id, transient);
-    thread::spawn(move || {
-        thread::sleep(Duration::from_millis(TRANSITION_MS));
-        set_state(&status, &id, final_state);
-    });
-}
-
-/// 查找程序 URL；按钮回调用它决定「打开」的目标。
-#[must_use]
-fn find_url(status: &Arc<Mutex<StatusView>>, id: &str) -> Option<String> {
-    let view = status.lock().ok()?;
-    view.programs
-        .iter()
-        .find(|p| p.id == id)
-        .map(|p| p.url.clone())
-}
-
-/// 构造统一动作回调。耗时操作必须放到后台线程，不能阻塞 FLTK 事件循环。
-#[must_use]
-fn action_handler(status: Arc<Mutex<StatusView>>) -> Arc<dyn Fn(Action) + Send + Sync> {
+) -> Arc<dyn Fn(Action) + Send + Sync> {
     Arc::new(move |action| match action {
-        Action::Start(id) => spawn_transition(
-            Arc::clone(&status),
-            id,
-            run_state::STARTING,
-            run_state::RUNNING,
-        ),
-        Action::Restart(id) => spawn_transition(
-            Arc::clone(&status),
-            id,
-            run_state::STOPPING,
-            run_state::RUNNING,
-        ),
-        Action::Stop(id) => spawn_transition(
-            Arc::clone(&status),
-            id,
-            run_state::STOPPING,
-            run_state::STOPPED,
-        ),
+        Action::Start(_) | Action::Restart(_) | Action::Stop(_) => {
+            let rt = Arc::clone(&rt);
+            thread::spawn(move || match action {
+                Action::Start(id) => rt.start(&id),
+                Action::Restart(id) => rt.restart(&id),
+                Action::Stop(id) => rt.stop(&id),
+                _ => {}
+            });
+        }
         Action::Open(id) => {
-            if let Some(url) = find_url(&status, &id) {
+            if let Some(url) = rt.url_of(&id) {
                 let _ = open_browser(&url);
             }
         }
@@ -119,18 +82,81 @@ fn action_handler(status: Arc<Mutex<StatusView>>) -> Arc<dyn Fn(Action) + Send +
     })
 }
 
+struct Args {
+    print_only: bool,
+    services: PathBuf,
+    name: String,
+    path: PathBuf,
+}
+
+fn parse_args() -> Args {
+    let mut args: Vec<String> = env::args().skip(1).collect();
+    let print_only = args.first().is_some_and(|a| a == "--print");
+    if print_only {
+        args.remove(0);
+    }
+    let mut services = services_dir();
+    if args.first().is_some_and(|a| a == "--services") {
+        args.remove(0);
+        let value = args.remove(0);
+        services = PathBuf::from(value);
+    }
+    let name = args.first().cloned().unwrap_or_default();
+    let path = match args.get(1) {
+        Some(value) => PathBuf::from(value),
+        None => default_scenario_file(),
+    };
+    Args {
+        print_only,
+        services,
+        name,
+        path,
+    }
+}
+
 fn main() {
-    let status = Arc::new(Mutex::new(initial_view()));
+    let args = parse_args();
+    let scene = match scenario::load(&args.path, &args.name) {
+        Ok(s) => s,
+        Err(err) => {
+            eprintln!("load scenario: {err}");
+            append_exit_reason(&PathBuf::from(LOG_DIR), "rust-host", 2, &err);
+            std::process::exit(1);
+        }
+    };
+    if args.print_only {
+        for field in scene.fields() {
+            println!("{field}");
+        }
+        return;
+    }
+
+    let status = Arc::new(Mutex::new(StatusView::new()));
+    let rt = Arc::new(Runtime::new(
+        &scene,
+        args.services.as_path(),
+        Arc::clone(&status),
+    ));
     let cfg = LauncherConfig {
-        title: "xlauncher - Rust Host".to_string(),
-        note: "rust-host 样例：按钮仅模拟状态变化，可替换为真实进程管理。".to_string(),
-        log_dir: PathBuf::from(LOG_DIR),
+        title: scene.title.clone(),
+        note: scene.note.clone(),
+        log_dir: PathBuf::from(&scene.log_dir),
         icon: None,
         status: Arc::clone(&status),
-        on_action: action_handler(Arc::clone(&status)),
+        on_action: action_handler(Arc::clone(&rt), Arc::clone(&status)),
     };
 
+    // 首帧按场景预启服务，与 Go 库启动时自动 StartAll 的行为一致。
+    let ids: Vec<String> = match status.lock() {
+        Ok(v) => v.programs.iter().map(|p| p.id.clone()).collect(),
+        Err(_) => Vec::new(),
+    };
+    for id in ids {
+        rt.start(&id);
+    }
+
     let reason = xlauncher::run(&cfg);
+    rt.stop_all();
     append_exit_reason(&PathBuf::from(LOG_DIR), "rust-host", 0, &reason);
 }
 
@@ -139,30 +165,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn initial_view_has_two_program_rows() {
-        let view = initial_view();
-        assert_eq!(view.programs.len(), 2);
-        assert_eq!(view.programs[0].id, "backend");
-        assert_eq!(view.programs[1].id, "frontend");
-        assert_eq!(view.programs[0].state, run_state::RUNNING);
-    }
-
-    #[test]
-    fn state_transition_updates_matching_program() {
-        let status = Arc::new(Mutex::new(initial_view()));
-        set_state(&status, "frontend", run_state::RUNNING);
-        assert_eq!(status.lock().unwrap().programs[1].state, run_state::RUNNING);
-        set_state(&status, "missing", run_state::FAILED);
-        assert_eq!(status.lock().unwrap().programs[0].state, run_state::RUNNING);
-    }
-
-    #[test]
-    fn find_url_returns_program_url() {
-        let status = Arc::new(Mutex::new(initial_view()));
-        assert_eq!(
-            find_url(&status, "backend").as_deref(),
-            Some("http://127.0.0.1:4103")
-        );
-        assert_eq!(find_url(&status, "missing"), None);
+    fn services_dir_defaults_to_services_path() {
+        assert!(services_dir().to_string_lossy().ends_with("services"));
     }
 }

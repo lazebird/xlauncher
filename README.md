@@ -1,17 +1,18 @@
 # xlauncher
 
 跨语言的桌面服务管理启动器窗口。本仓库在 `main` 分支下**统一存放** Go/Fyne 与 Rust/FLTK 两套实现、
-三个 Go 样例与一个 Rust 样例，以及共同遵循的接口契约与 UI 规范。所有实现与样例可在 `main` 下一次构建、统一验证。
+双版本样例与共同遵循的接口契约与 UI 规范。同一份业务场景定义可编译出 Go / Rust 两个版本，
+打开后界面与功能几乎一致；所有实现与样例可在 `main` 下一次构建、统一验证。
 
 ## 目录结构
 
 | 路径 | 内容 |
 | --- | --- |
 | `src/lib/`、`src/app/`、`go.mod` | Go 实现：契约视图层 + 进程池 + 单进程启动器 |
-| `src/examples/01-node-service/` | Go 样例：内嵌 Node.js 的 HTTP 服务 |
-| `src/examples/02-go-service/` | Go 样例：内嵌 Go HTTP 服务 |
-| `src/examples/03-multi-app/` | Go 样例：后端 + 前端双服务 |
-| `src/examples/rust-host/` | Rust 样例：以 `xlauncher::run` 驱动的双服务宿主 |
+| `src/examples/scenarios.txt` | **共享场景定义**：Go 与 Rust 宿主读取的单一事实来源 |
+| `src/examples/go-host/` | Go 统一样例宿主：读共享场景 + 库自带进程池 |
+| `src/examples/rust-host/` | Rust 统一样例宿主：读共享场景 + 自实现进程编排 |
+| `src/examples/01-node-service/` 等 | 历史独立示例：内嵌二进制的单文件分发形态 |
 | `Cargo.toml`、`src/Cargo.toml`、`src/src/` | Rust 实现：可嵌入的 FLTK 窗口库 crate |
 | `doc/` | 统一契约、UI 规范、发布策略与各实现/样例使用说明 |
 | `scripts/` | 两端构建脚本与**统一测试脚本** `test-all.sh` |
@@ -34,15 +35,15 @@
 ## 快速开始
 
 ```bash
-# 统一验证（格式 / 静态检查 / 单元测试 / 编译，详见 scripts/test-all.sh）
+# 统一验证（格式 / 静态检查 / 单元测试 / 编译 / 双端场景一致性，详见 scripts/test-all.sh）
 bash scripts/test-all.sh
 
-# 单独构建
-go build ./src/lib/... && go build ./src/app
-(cd src && cargo test)
+# 一次编译 Go / Rust 双版本宿主 + 共用服务二进制（dist/example-go-host、dist/example-rust-host）
+bash scripts/build-all.sh
 
-# 构建 Go 样例（生成内嵌二进制与 dist/example-*）
-bash scripts/build-examples.sh
+# 同一用例分别打开两个版本（界面/功能几乎一致）
+./dist/example-go-host    multi-app dist/scenarios.txt
+./dist/example-rust-host  multi-app dist/scenarios.txt
 ```
 
 ## 消费方式

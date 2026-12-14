@@ -25,8 +25,8 @@ go vet ./src/lib/... ./src/app/...
 echo "go vet OK"
 
 echo "========== [3/7] Go: go test =========="
-go test ./src/lib/... ./src/app/...
-echo "go test OK"
+go test ./src/lib/... ./src/app/... ./src/examples/go-host/...
+echo "go test OK（含 go-host 场景解析）"
 
 echo "========== [4/7] Go: go build =========="
 go build ./src/lib/...
@@ -56,7 +56,20 @@ node scripts/check-rust-complexity.cjs
 node scripts/check-file-size.cjs
 echo "Rust 质量门禁 OK"
 
+echo "========== [8/8] 共享场景一致性（Go 宿主 vs Rust 宿主） =========="
+go build -o /tmp/xlauncher-go-host ./src/examples/go-host
+cargo build --offline -p rust-host
+for scene in node-service go-service multi-app; do
+  /tmp/xlauncher-go-host --print "$scene" src/examples/scenarios.txt > /tmp/xl-go-fields.txt
+  target/debug/rust-host --print "$scene" src/examples/scenarios.txt > /tmp/xl-rust-fields.txt
+  if ! diff -u /tmp/xl-go-fields.txt /tmp/xl-rust-fields.txt; then
+    echo "场景 $scene：两端解析结果不一致" >&2
+    exit 1
+  fi
+done
+echo "共享场景一致性 OK（三个用例两端解析结果完全一致）"
+
 echo ""
 echo "=========================================="
-echo "统一验证全部通过（Go + Rust + 样例）。"
+echo "统一验证全部通过（Go + Rust + 样例 + 共享场景一致性）。"
 echo "=========================================="

@@ -1,0 +1,39 @@
+# xlauncher 共享样例场景定义（Go 与 Rust 宿主读取同一份文件）
+#
+# 这是两端样例的「单一事实来源」：标题、主页、日志目录、补充信息、提示行与
+# 程序列表都在此定义，Go 宿主与 Rust 宿主解析同一份内容后分别调用
+# xlauncher.Run / xlauncher::run，因此同一用例在两端打开后界面与功能一致。
+#
+# 格式（零依赖，纯文本）：
+#   [场景名]                 场景段起始
+#   key=value               场景级字段：title/homepage/log_dir/detail/note
+#   program=id|cmd|url|args  程序行，可多条；cmd 为逻辑名，由 build-all.sh
+#                            解析为 dist/services/<cmd>，args 可为空
+#   # 开头为注释，空行忽略
+#
+# 运行时：host <场景名> <本文件路径>；build-all.sh 会把本文件复制到 dist/。
+
+[node-service]
+title=xlauncher - Node Service
+homepage=http://localhost:4101
+log_dir=data
+detail=内嵌 Node.js 的 HTTP 服务，监听 4101 端口
+note=业务页面请在系统默认浏览器中打开
+program=node-api|node|http://localhost:4101|server/index.js
+
+[go-service]
+title=xlauncher - Go Service
+homepage=http://localhost:4102
+log_dir=data
+detail=内嵌 Go HTTP 服务，监听 4102 端口
+note=业务页面请在系统默认浏览器中打开
+program=go-api|go-api|http://localhost:4102|
+
+[multi-app]
+title=xlauncher - Multi App
+homepage=http://localhost:4104
+log_dir=data
+detail=后端 + 前端双服务，分别监听 4103 / 4104 端口
+note=业务页面请在系统默认浏览器中打开
+program=backend|backend|http://localhost:4103|
+program=frontend|web|http://localhost:4104|
