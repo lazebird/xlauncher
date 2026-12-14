@@ -95,7 +95,8 @@ pub(crate) fn build_action_bar(
     let mut quick = Pack::default().with_size(ROW_W, BAR_H);
     quick.set_type(PackType::Horizontal);
     quick.set_spacing(BUTTON_GAP);
-    let spacer = Frame::default().with_size(action_bar_spacer(2), BAR_H);
+    // FLTK Pack 按控件添加顺序横向排列。spacer 必须放在主页/日志之后、
+    // 退出之前：若放到最前面，会把主页和日志一起推到窗口右侧（v1.8 回归）。
     let home_btn = with_icon(
         Button::default()
             .with_size(BUTTON_W, BAR_H)
@@ -108,6 +109,7 @@ pub(crate) fn build_action_bar(
             .with_label(label::LOGS),
         icons::logs(),
     );
+    let spacer = Frame::default().with_size(action_bar_spacer(2), BAR_H);
     let quit_btn = with_icon(
         Button::default()
             .with_size(BUTTON_W, BAR_H)

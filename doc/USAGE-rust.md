@@ -1,6 +1,6 @@
 # Rust 实现接口使用说明
 
-> 本实现以 `main` 分支的 [接口契约 v1.6](CONTRACT.md) 与 [UI 规范 v1.8](UI_SPEC.md) 为基础。
+> 本实现以 `main` 分支的 [接口契约 v1.6](CONTRACT.md) 与 [UI 规范 v1.9](UI_SPEC.md) 为基础。
 > 两份文档随本分支一同保留，便于离线查阅；**规范冲突时以 main 分支为准**。
 > 本文只描述 Rust crate 特有的 API、消费方式与构建方式。
 
@@ -73,7 +73,7 @@ let reason = xlauncher::run(&cfg); // 返回退出原因文本，调用方应记
 | statuses | `LauncherConfig.status: Arc<Mutex<StatusView>>` | 共享快照；Go 用拉取函数 |
 | on_action | `LauncherConfig.on_action: Arc<dyn Fn(Action)>` | 统一为单回调 |
 
-布局遵循 UI 规范 v1.8：固定分区只有程序区与全局栏的「退出」；程序行「打开」、全局「主页」「日志」、
+布局遵循 UI 规范 v1.9：固定分区只有程序区与全局栏的「退出」；程序行「打开」、全局「主页」「日志」、
 信息区（补充信息）与提示行均按对应值是否存在显示，不占位；不再有固定的主页地址行与汇总行。
 
 ## 4. 数据模型与兼容
@@ -107,4 +107,4 @@ cargo test
 ./scripts/lint.sh   # cargo fmt + clippy pedantic + 复杂度 + 文件规模，要求零告警
 ```
 
-窗口尺寸、文案与配色遵循 main 分支 UI 规范 v1.8；业务页面由系统默认浏览器访问。
+窗口尺寸、文案与配色遵循 main 分支 UI 规范 v1.9；业务页面由系统默认浏览器访问。

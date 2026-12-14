@@ -188,6 +188,8 @@ func Run(cfg Config) error {
 	programs := container.NewVScroll(cardList)
 	middle := container.NewBorder(nil, g.infoArea, nil, nil, programs)
 	bottom := container.NewVBox(actionBar, g.noteArea)
+	// v1.9：两端上下贴边（留白 0），与 Rust CONTENT_TOP=0 / CONTENT_BOTTOM=400 对齐。
+	// 程序行栅格自身宽 600，横向左右 20px 由卡片内部布局保证。
 	content := container.NewBorder(nil, bottom, nil, nil, middle)
 	g.window.SetContent(content)
 	g.window.SetCloseIntercept(g.onQuit)

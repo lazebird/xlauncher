@@ -9,7 +9,7 @@
 //! dev 编排器）复用同一套窗口。
 //!
 //! 对外参数、状态语义与 UI 规范以 main 分支的 `doc/CONTRACT.md` v1.6 和
-//! `doc/UI_SPEC.md` v1.8 为基础；Rust 特有的用法见 `doc/USAGE-rust.md`。
+//! `doc/UI_SPEC.md` v1.9 为基础；Rust 特有的用法见 `doc/USAGE-rust.md`。
 
 mod action_bar;
 mod icons;

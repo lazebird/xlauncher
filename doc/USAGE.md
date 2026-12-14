@@ -1,7 +1,7 @@
 # xlauncher 统一使用说明
 
 `main` 分支同时提供 Go 与 Rust 两套实现，共同遵循 [接口契约 v1.6](CONTRACT.md) 与
-[UI 规范 v1.8](UI_SPEC.md)。本文给出选择指引与参数对照；语言细节见：
+[UI 规范 v1.9](UI_SPEC.md)。本文给出选择指引与参数对照；语言细节见：
 
 - [Go 使用说明](USAGE-go.md)
 - [Rust 使用说明](USAGE-rust.md)
@@ -34,7 +34,7 @@
 `ProgramView` 字段：`id / cmd / state / text / tone / url / detail`（`detail` 自 v1.2 弃用）。
 状态键 `starting / running / stopping / stopped / failed`；色调键 `ok / warn / fail / idle`。
 
-## v1.5 视觉约定（含 v1.6 / v1.7 呈现调整与 v1.8 按需显示）
+## v1.5 视觉约定（含 v1.6 / v1.7 呈现调整、v1.8 按需显示与 v1.9 边距对齐）
 
 - 状态文本按色调键着色（圆点色与文字色两套映射，均为高对比深色），命令行与补充信息保持正常前景色。
 - **v1.6**：命令行、状态文本与补充信息改为**无框纯文本**（Go 用 LowImportance Button，
@@ -50,6 +50,9 @@
 - **v1.8**：全部值驱动元素按需显示——程序行「打开」按 `url`、全局「主页」按 `homepage`/`home_url`、
   「日志」按 `log_dir`、信息区按 `detail`、提示行按 `note`；未设置对应值时完全隐藏、不占位，
   且每次刷新重新判定（隐藏后退出仍靠右）。
+- **v1.9**：两端上下贴边（留白 0）——Go 用 Border 铺满 640×400，Rust 用 `CONTENT_TOP=0` /
+  `CONTENT_BOTTOM=400`（左右仍各 20px）；全局栏 spacer 移至主页/日志之后，主页/日志靠左、
+  退出靠右（修复 v1.8 把它们一起推到右侧的回归）。
 
 ## 样例：同一份逻辑，Go / Rust 双版本
 

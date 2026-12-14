@@ -1,6 +1,6 @@
 //! FLTK 启动器窗口：渲染程序状态快照并转发按钮意图，不执行业务。
 //!
-//! UI 文案、状态语义、配色与按钮规则遵循 main 分支 `doc/UI_SPEC.md` v1.8；
+//! UI 文案、状态语义、配色与按钮规则遵循 main 分支 `doc/UI_SPEC.md` v1.9；
 //! 数据契约见 `doc/CONTRACT.md` v1.6。`programs` 为空时回退到旧 backend/frontend 字段。
 
 use std::sync::{Arc, Mutex};
@@ -32,10 +32,11 @@ const BUTTON_H: i32 = 26;
 pub(crate) const BUTTON_GAP: i32 = 6;
 const BUTTON_GROUP_W: i32 = BUTTON_W * 4 + BUTTON_GAP * 3;
 
-// 底部固定分区（UI 规范 v1.5）：窗口 640×400，左右边距 20。
+// 底部固定分区：窗口 640×400，左右边距 20，上下贴边（留白 0）。
+// v1.9：CONTENT_TOP/BOTTOM 由 20/380 改为 0/400，与 Go 侧 Border 布局对齐。
 const CONTENT_X: i32 = 20;
-const CONTENT_TOP: i32 = 20;
-const CONTENT_BOTTOM: i32 = 380;
+const CONTENT_TOP: i32 = 0;
+const CONTENT_BOTTOM: i32 = 400;
 const INFO_H: i32 = 26;
 pub(crate) const BAR_H: i32 = 32;
 const NOTE_H: i32 = 26;
