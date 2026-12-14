@@ -1,7 +1,7 @@
 //! FLTK 启动器窗口：渲染程序状态快照并转发按钮意图，不执行业务。
 //!
-//! UI 文案、状态语义、配色与按钮规则遵循 main 分支 `doc/UI_SPEC.md` v1.4；
-//! 数据契约见 `doc/CONTRACT.md` v1.4。`programs` 为空时回退到旧 backend/frontend 字段。
+//! UI 文案、状态语义、配色与按钮规则遵循 main 分支 `doc/UI_SPEC.md` v1.5；
+//! 数据契约见 `doc/CONTRACT.md` v1.5。`programs` 为空时回退到旧 backend/frontend 字段。
 
 use std::sync::{Arc, Mutex};
 
@@ -28,19 +28,25 @@ const BUTTON_W: i32 = 62;
 const BUTTON_H: i32 = 26;
 const BUTTON_GROUP_W: i32 = BUTTON_W * 4 + 18;
 
-/// 状态文本使用正常字体颜色（UI 规范 v1.3）；tone 仅用于状态圆点，避免灰白低对比。
-#[must_use]
-fn status_text_color() -> Color {
-    Color::Foreground
-}
-
-/// 统一调色板（UI 规范 3）。
+/// 圆点标准色（UI 规范 3）。
 fn tone_color(tone: &str) -> Color {
     match tone {
         tone::OK => Color::from_rgb(76, 175, 80),
         tone::WARN => Color::from_rgb(255, 152, 0),
         tone::FAIL => Color::from_rgb(176, 0, 32),
         _ => Color::from_rgb(158, 158, 158),
+    }
+}
+
+/// 状态文字色（UI 规范 v1.5）：按 tone 返回高对比深色，确保在浅色行背景上清晰可读。
+/// 与圆点标准色区分：ok/warn 用更深的同色系，idle 用深灰而非浅灰。
+#[must_use]
+fn tone_text_color(tone: &str) -> Color {
+    match tone {
+        tone::OK => Color::from_rgb(27, 94, 32),   // #1B5E20
+        tone::WARN => Color::from_rgb(230, 81, 0), // #E65100
+        tone::FAIL => Color::from_rgb(176, 0, 32), // #B00020
+        _ => Color::from_rgb(97, 97, 97),          // #616161
     }
 }
 
@@ -155,6 +161,7 @@ struct ProgramRow {
     current_id: Arc<Mutex<String>>,
     last_cmd: String,
     last_text: String,
+    shown_tone: Option<String>,
     shown: Option<(bool, bool, bool, bool)>,
     group_shown: Option<bool>,
     row_shown: Option<bool>,
@@ -205,7 +212,7 @@ fn program_row(on_action: &ActionCallback) -> ProgramRow {
     let status_w = ROW_W - 20 - LABEL_W - CMD_W - BUTTON_GROUP_W - 18;
     let mut status = Input::default().with_size(status_w, 30);
     status.set_value("");
-    status.set_text_color(status_text_color());
+    status.set_text_color(tone_text_color(tone::IDLE));
     status.set_text_size(13);
 
     let mut group = Pack::default().with_size(BUTTON_GROUP_W, BUTTON_H);
@@ -263,6 +270,7 @@ fn program_row(on_action: &ActionCallback) -> ProgramRow {
         current_id,
         last_cmd: String::new(),
         last_text: String::new(),
+        shown_tone: None,
         shown: None,
         group_shown: None,
         row_shown: None,
@@ -279,10 +287,16 @@ impl ProgramRow {
         // 只在文本变化时写回，避免清除用户正在进行的选中/复制。
         update_input_tracked(&mut self.cmd, &mut self.last_cmd, entry.cmd);
         update_input_tracked(&mut self.status, &mut self.last_text, entry.text);
-        // v1.3：状态文本使用正常字体颜色（保持可读性），tone 仅用于状态圆点。
+        // v1.5：圆点用标准色，状态文本按 tone 用高对比深色着色。
         let color = tone_color(entry.tone_key);
         self.dot.set_color(color);
         self.dot.redraw();
+        // 只在色调变化时写回，避免无谓重绘打断选中。
+        if self.shown_tone.as_deref() != Some(entry.tone_key) {
+            self.status.set_text_color(tone_text_color(entry.tone_key));
+            self.status.redraw();
+            self.shown_tone = Some(entry.tone_key.to_string());
+        }
 
         let controls = controls_for(entry.state, !entry.url.is_empty());
         let next = (
@@ -585,10 +599,15 @@ mod tests {
     }
 
     #[test]
-    fn status_text_uses_normal_foreground_not_idle_tone() {
-        // v1.3：状态文本用正常字体颜色，不能沿用灰色的 idle tone。
-        assert_eq!(status_text_color(), Color::Foreground);
-        assert_ne!(status_text_color(), tone_color(tone::IDLE));
+    fn status_text_uses_high_contrast_tone_colors() {
+        // v1.5：状态文本按 tone 使用高对比深色，与圆点标准色区分。
+        assert_eq!(tone_text_color(tone::OK), Color::from_rgb(27, 94, 32));
+        assert_eq!(tone_text_color(tone::WARN), Color::from_rgb(230, 81, 0));
+        assert_eq!(tone_text_color(tone::FAIL), Color::from_rgb(176, 0, 32));
+        assert_eq!(tone_text_color(tone::IDLE), Color::from_rgb(97, 97, 97));
+        // 高对比深色与圆点标准色不同（ok/warn），保证文字可读。
+        assert_ne!(tone_text_color(tone::OK), tone_color(tone::OK));
+        assert_ne!(tone_text_color(tone::WARN), tone_color(tone::WARN));
     }
 
     #[test]
