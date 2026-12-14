@@ -1,0 +1,67 @@
+package main
+
+import (
+	"embed"
+	"os"
+	"path/filepath"
+	"runtime"
+
+	"github.com/lazebird/xlauncher/src/lib"
+	"github.com/lazebird/xlauncher/src/lib/config"
+)
+
+//go:embed backend/backend web/web
+var serverBinaries embed.FS
+
+func extractBinary(name string) (string, error) {
+	data, err := serverBinaries.ReadFile(name)
+	if err != nil {
+		return "", err
+	}
+	dir := filepath.Join(os.TempDir(), "xlauncher-examples")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return "", err
+	}
+	binName := filepath.Base(name)
+	if runtime.GOOS == "windows" {
+		binName += ".exe"
+	}
+	path := filepath.Join(dir, binName)
+	if err := os.WriteFile(path, data, 0755); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+func main() {
+	backendPath, err := extractBinary("backend/backend")
+	if err != nil {
+		panic(err)
+	}
+	frontendPath, err := extractBinary("web/web")
+	if err != nil {
+		panic(err)
+	}
+
+	cfg := config.LauncherConfig{
+		WindowTitle: "xlauncher - Multi App",
+		Programs: []config.ProgramDef{
+			{
+				ID:  "backend",
+				Cmd: backendPath,
+				URL: "http://localhost:4103",
+			},
+			{
+				ID:  "frontend",
+				Cmd: frontendPath,
+				URL: "http://localhost:4104",
+			},
+		},
+		HomePageURL: "http://localhost:4104",
+		LogDir:      "./data",
+	}
+
+	if err := xlauncher.Run(cfg); err != nil {
+		panic(err)
+	}
+}

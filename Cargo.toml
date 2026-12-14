@@ -1,0 +1,11 @@
+[workspace]
+resolver = "2"
+members = ["src", "src/examples/rust-host"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "CC-BY-NC-SA-4.0"
+
+[workspace.dependencies]
+fltk = "1.5"

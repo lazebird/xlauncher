@@ -1,11 +1,22 @@
-# 编辑器 / 操作系统
-.DS_Store
-Thumbs.db
-*.swp
-
-# 本地构建产物
+# 构建产物
 dist/
 output/
 data/
+target/
+Cargo.lock
+app.exe
+
+# 示例生成的嵌入二进制 / 缓存（源文件纳入版本管理）
 .cache/
-src/examples/
+src/examples/*/server/server
+src/examples/*/backend/backend
+src/examples/*/web/web
+src/examples/01-node-service/node-*.gz
+
+# 编辑器 / 操作系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
