@@ -1,6 +1,6 @@
 //! 启动器数据模型：窗口只读状态快照 + 按钮意图。
 //!
-//! 本模块实现 main 分支 `doc/CONTRACT.md` v1 的 Rust 侧契约；
+//! 本模块实现 main 分支 `doc/CONTRACT.md` v1.1 的 Rust 侧契约；
 //! 数据（状态键 + 展示文本）与 UI（FLTK 窗口）分离，视图层不执行业务。
 //!
 //! `programs` 是契约规范列表；旧的 backend/frontend 字段保留兼容，
@@ -9,7 +9,7 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-/// 统一中文文案（UI 规范 v1）。
+/// 统一中文文案（UI 规范 v1.1）。
 pub mod label {
     pub const START: &str = "启动";
     pub const STOP: &str = "停止";
@@ -23,9 +23,6 @@ pub mod label {
     pub const TEXT_STOPPING: &str = "停止中";
     pub const TEXT_STOPPED: &str = "已停止";
     pub const TEXT_FAILED: &str = "失败";
-    pub const HOME_HINT: &str = "服务启动后显示地址";
-    pub const COPY_HINT: &str =
-        "状态文本可选中后按 Ctrl+C 复制；业务页面请在系统默认浏览器中访问。";
 }
 
 /// 机器可读的运行状态键：窗口据此决定按钮显示，避免匹配中文展示文本。
@@ -241,7 +238,8 @@ pub enum Action {
 /// `icon` 由调用方注入，库不内嵌任何默认图标。
 pub struct LauncherConfig {
     pub title: String,
-    pub home_hint: String,
+    /// 提示行内容；非空时在窗口末行显示，为空则不创建该行（UI 规范 4.1）。
+    pub note: String,
     pub log_dir: PathBuf,
     pub icon: Option<Vec<u8>>,
     pub status: Arc<Mutex<StatusView>>,

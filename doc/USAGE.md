@@ -1,6 +1,6 @@
 # Rust 实现接口使用说明
 
-> 本实现以 `main` 分支的 [接口契约 v1](CONTRACT.md) 与 [UI 规范 v1](UI_SPEC.md) 为基础。
+> 本实现以 `main` 分支的 [接口契约 v1.1](CONTRACT.md) 与 [UI 规范 v1.1](UI_SPEC.md) 为基础。
 > 两份文档随本分支一同保留，便于离线查阅；**规范冲突时以 main 分支为准**。
 > 本文只描述 Rust crate 特有的 API、消费方式与构建方式。
 
@@ -36,12 +36,13 @@ let status = Arc::new(Mutex::new(StatusView {
         ..ProgramView::default()
     }],
     home_url: "http://127.0.0.1:4040".into(),
+    detail: "监听 4040 端口".into(), // 可选；非空时在信息区显示
     ..StatusView::new()
 }));
 
 let cfg = LauncherConfig {
     title: "xlauncher - demo".into(),
-    home_hint: "服务启动后显示地址".into(),
+    note: "业务页面请在系统默认浏览器中打开。".into(), // 可选；非空时在末行显示
     log_dir: "data".into(),
     icon: None, // 由调用方注入 PNG 字节；库不内嵌默认图标
     status: Arc::clone(&status),
@@ -64,12 +65,16 @@ let reason = xlauncher::run(&cfg); // 返回退出原因文本，调用方应记
 | 契约参数 | Rust 字段 | 备注 |
 | --- | --- | --- |
 | title | `LauncherConfig.title` | 为空时默认 `xlauncher` |
-| homepage | `StatusView.home_url` | 为空时主页按钮禁用，显示 `home_hint` |
-| home_hint | `LauncherConfig.home_hint` | 地址为空时的占位文案 |
+| homepage | `StatusView.home_url` | 为空时主页按钮禁用；非空时在信息区显示 |
+| detail | `StatusView.detail` | 非空时在信息区显示，为空则整行不占位 |
+| note | `LauncherConfig.note` | 非空时在末行显示，为空则不创建该行 |
 | log_dir | `LauncherConfig.log_dir` | 为空时日志按钮禁用 |
 | icon | `LauncherConfig.icon: Option<Vec<u8>>` | Rust 传 PNG 字节；Go 传文件路径 |
 | statuses | `LauncherConfig.status: Arc<Mutex<StatusView>>` | 共享快照；Go 用拉取函数 |
 | on_action | `LauncherConfig.on_action: Arc<dyn Fn(Action)>` | 统一为单回调 |
+
+布局遵循 UI 规范 v1.1：固定分区只有程序区与全局栏；信息区（地址/补充信息）与提示行按内容存在与否占位，
+不再有固定的主页地址行与汇总行。
 
 ## 4. 数据模型与兼容
 
@@ -99,4 +104,4 @@ cargo test
 ./scripts/lint.sh   # cargo fmt + clippy pedantic + 复杂度 + 文件规模，要求零告警
 ```
 
-窗口尺寸、文案与配色遵循 main 分支 UI 规范 v1；业务页面由系统默认浏览器访问。
+窗口尺寸、文案与配色遵循 main 分支 UI 规范 v1.1；业务页面由系统默认浏览器访问。

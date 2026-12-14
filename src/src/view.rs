@@ -1,7 +1,7 @@
 //! FLTK 启动器窗口：渲染程序状态快照并转发按钮意图，不执行业务。
 //!
-//! UI 文案、状态语义、配色与按钮规则遵循 main 分支 `doc/UI_SPEC.md` v1；
-//! 数据契约见 `doc/CONTRACT.md` v1。`programs` 为空时回退到旧 backend/frontend 字段。
+//! UI 文案、状态语义、配色与按钮规则遵循 main 分支 `doc/UI_SPEC.md` v1.1；
+//! 数据契约见 `doc/CONTRACT.md` v1.1。`programs` 为空时回退到旧 backend/frontend 字段。
 
 use std::sync::{Arc, Mutex};
 
@@ -17,9 +17,7 @@ use fltk::{
     window::Window,
 };
 
-use crate::model::{
-    controls_for, label, resolve_state, run_state, tone, Action, LauncherConfig, StatusView,
-};
+use crate::model::{controls_for, label, resolve_state, tone, Action, LauncherConfig, StatusView};
 
 const POLL_SECS: f64 = 0.4;
 const ROW_BG: Color = Color::from_rgb(248, 248, 248);
@@ -40,30 +38,13 @@ fn tone_color(tone: &str) -> Color {
     }
 }
 
-/// 地址为空时显示提示语，避免展示失效地址。
-fn display_or<'a>(value: &'a str, fallback: &'a str) -> &'a str {
-    if value.is_empty() {
-        fallback
-    } else {
-        value
-    }
-}
-
 /// 只在文本变化时写回，避免清除用户正在进行的选中。
 fn text_changed(previous: &str, next: &str) -> bool {
     previous != next
 }
 
-fn update_output(widget: &mut Output, previous: &mut String, next: &str) {
-    if text_changed(previous.as_str(), next) {
-        widget.set_value(next);
-        previous.clear();
-        previous.push_str(next);
-    }
-}
-
-/// 渲染一行"标签 + 可选中复制的值"。
-fn status_row(label_text: &str, initial: &str) -> Output {
+/// 渲染一行"标签 + 可选中复制的值"，返回（行容器，值控件）以支持按需显示。
+fn status_row(label_text: &str, initial: &str) -> (Pack, Output) {
     let mut row = Pack::default().with_size(ROW_W, 26);
     row.set_type(PackType::Horizontal);
     row.set_spacing(6);
@@ -80,7 +61,7 @@ fn status_row(label_text: &str, initial: &str) -> Output {
     value.set_color(ROW_BG);
     value.set_text_size(13);
     row.end();
-    value
+    (row, value)
 }
 
 type ActionCallback = Arc<dyn Fn(Action) + Send + Sync>;
@@ -346,22 +327,38 @@ fn set_visible(button: &mut Button, visible: bool) {
     }
 }
 
+/// 信息区控件：主页地址行 + 补充信息行，按内容存在与否显示。
+struct InfoArea {
+    home_row: Pack,
+    home: Output,
+    detail_row: Pack,
+    detail: Output,
+}
+
+fn set_row_visible(row: &mut Pack, visible: bool) {
+    if visible {
+        row.show();
+    } else {
+        row.hide();
+    }
+}
+
 /// 构造定时刷新回调：只更新展示与按钮可见性，不触碰业务状态。
 fn status_ticker(
     config: &LauncherConfig,
     rows: Vec<ProgramRow>,
-    url: Output,
-    detail: Output,
-    mut summary: Frame,
+    mut info: InfoArea,
+    mut note: Frame,
 ) -> Arc<Mutex<dyn FnMut() + Send>> {
     let status = Arc::clone(&config.status);
-    let home_hint = config.home_hint.clone();
+    let note_text = config.note.clone();
+    let has_note = !note_text.is_empty();
+    if has_note {
+        note.set_label(&note_text);
+    }
     let mut rows = rows;
-    let mut url = url;
-    let mut detail = detail;
-    let mut last_url = String::new();
+    let mut last_home = String::new();
     let mut last_detail = String::new();
-    let mut last_summary = String::new();
 
     let tick = move || {
         let view = status
@@ -375,28 +372,50 @@ fn status_ticker(
             row.hide_row();
         }
 
-        update_output(
-            &mut url,
-            &mut last_url,
-            display_or(&view.home_url, &home_hint),
-        );
-        update_output(&mut detail, &mut last_detail, &view.detail);
-
-        let running = entries
-            .iter()
-            .filter(|e| e.state == run_state::RUNNING)
-            .count();
-        let next_summary = if entries.is_empty() {
-            "未配置程序".to_string()
-        } else {
-            format!("{running} / {} 运行中", entries.len())
-        };
-        if text_changed(&last_summary, &next_summary) {
-            summary.set_label(&next_summary);
-            last_summary = next_summary;
-        }
+        // 信息区：主页地址与补充信息按内容存在与否显示，两项都空则整区折叠。
+        set_row_visible(&mut info.home_row, !view.home_url.is_empty());
+        set_row_visible(&mut info.detail_row, !view.detail.is_empty());
+        update_output_tracked(&mut info.home, &mut last_home, &view.home_url);
+        update_output_tracked(&mut info.detail, &mut last_detail, &view.detail);
     };
     Arc::new(Mutex::new(tick))
+}
+
+/// 只在文本变化时写回 Output，避免清除用户选中。
+fn update_output_tracked(widget: &mut Output, previous: &mut String, next: &str) {
+    if text_changed(previous.as_str(), next) {
+        widget.set_value(next);
+        previous.clear();
+        previous.push_str(next);
+    }
+}
+
+/// 构造全局操作栏，返回（主页，日志，退出）按钮。
+/// 顺序固定为主页 → 日志 → 弹性间隔 → 退出；主页 / 日志地址为空时禁用。
+fn build_action_bar(initial: &StatusView, config: &LauncherConfig) -> (Button, Button, Button) {
+    let mut quick = Pack::default().with_size(ROW_W, 32);
+    quick.set_type(PackType::Horizontal);
+    quick.set_spacing(6);
+    let mut but_home = Button::default()
+        .with_size(BUTTON_W, 32)
+        .with_label(label::HOME);
+    let mut but_logs = Button::default()
+        .with_size(BUTTON_W, 32)
+        .with_label(label::LOGS);
+    // 弹性间隔：占据主页、日志与退出之间的剩余宽度，使退出靠右。
+    let spacer_w = ROW_W - BUTTON_W * 3 - 6 * 3;
+    let _spacer = Frame::default().with_size(spacer_w, 32);
+    let but_quit = Button::default()
+        .with_size(BUTTON_W, 32)
+        .with_label(label::QUIT);
+    quick.end();
+    if initial.home_url.is_empty() {
+        but_home.deactivate();
+    }
+    if config.log_dir.as_os_str().is_empty() {
+        but_logs.deactivate();
+    }
+    (but_home, but_logs, but_quit)
 }
 
 /// 运行启动器窗口，返回退出原因文本。
@@ -433,31 +452,32 @@ pub fn run(config: &LauncherConfig) -> String {
     for _ in 0..row_count {
         rows.push(program_row(&config.on_action));
     }
-    let url = status_row("主页地址", &config.home_hint);
-    let detail = status_row("补充信息", "");
-    let summary = Frame::default()
-        .with_size(ROW_W, 24)
-        .with_align(Align::Inside | Align::Left);
 
-    let mut quick = Pack::default().with_size(ROW_W, 32);
-    quick.set_type(PackType::Horizontal);
-    quick.set_spacing(6);
-    let but_home = Button::default()
-        .with_size(BUTTON_W, 32)
-        .with_label(label::HOME);
-    let but_logs = Button::default()
-        .with_size(BUTTON_W, 32)
-        .with_label(label::LOGS);
-    let but_quit = Button::default()
-        .with_size(BUTTON_W, 32)
-        .with_label(label::QUIT);
-    quick.end();
+    // 信息区（按需）：主页地址 + 补充信息，两项都空时整区折叠不占位。
+    let (mut home_row, home_out) = status_row("主页地址", "");
+    let (mut detail_row, detail_out) = status_row("补充信息", "");
+    let has_info = !initial.home_url.is_empty() || !initial.detail.is_empty();
+    if !has_info {
+        home_row.hide();
+        detail_row.hide();
+    }
+    let info = InfoArea {
+        home_row,
+        home: home_out,
+        detail_row,
+        detail: detail_out,
+    };
 
-    let mut note = Frame::default()
-        .with_size(ROW_W, 26)
-        .with_label(label::COPY_HINT);
+    // 全局操作栏：主页 → 日志 → 弹性间隔 → 退出（退出靠右）。
+    let (but_home, but_logs, but_quit) = build_action_bar(&initial, config);
+
+    // 提示行（按需）：note 非空才显示，灰色小字。
+    let mut note = Frame::default().with_size(ROW_W, 26);
     note.set_label_color(Color::from_rgb(110, 110, 110));
     note.set_label_size(11);
+    if config.note.is_empty() {
+        note.hide();
+    }
 
     body.end();
     wind.end();
@@ -494,7 +514,7 @@ pub fn run(config: &LauncherConfig) -> String {
         }
     }
 
-    let ticker = status_ticker(config, rows, url, detail, summary);
+    let ticker = status_ticker(config, rows, info, note);
     arm_timer(ticker);
 
     wind.show();
@@ -531,12 +551,23 @@ mod tests {
     }
 
     #[test]
-    fn empty_home_url_falls_back_to_hint() {
-        let hint = label::HOME_HINT;
-        assert_eq!(display_or("", hint), hint);
-        assert_eq!(
-            display_or("http://127.0.0.1:4040", hint),
-            "http://127.0.0.1:4040"
-        );
+    fn tracked_output_only_writes_on_change() {
+        let mut previous = String::from("运行中");
+        let mut changed = false;
+        let next = "运行中";
+        if text_changed(&previous, next) {
+            previous.clear();
+            previous.push_str(next);
+            changed = true;
+        }
+        assert!(!changed);
+        let next = "失败";
+        if text_changed(&previous, next) {
+            previous.clear();
+            previous.push_str(next);
+            changed = true;
+        }
+        assert!(changed);
+        assert_eq!(previous, "失败");
     }
 }
