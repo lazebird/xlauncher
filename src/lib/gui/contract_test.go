@@ -1,6 +1,10 @@
 package gui
 
-import "testing"
+import (
+	"testing"
+
+	"fyne.io/fyne/v2"
+)
 
 func TestControlsFollowContract(t *testing.T) {
 	tests := []struct {
@@ -80,12 +84,46 @@ func TestLayoutConstantsMatchSpecV13(t *testing.T) {
 	}
 }
 
-func TestReadOnlyEntryKeepsText(t *testing.T) {
-	// 只读 Entry 保持 Enabled，状态文本使用正常字体颜色而非禁用灰。
-	e := newReadOnlyEntry()
-	e.SetText("运行中")
-	e.TypedRune('x')
-	if got := e.Text; got != "运行中" {
-		t.Errorf("TypedRune modified read-only entry: %q", got)
+func TestTextFieldsArePlainEditableEntries(t *testing.T) {
+	// v1.4：状态文本、命令行、补充信息均为普通 widget.Entry。
+	// 普通 Entry 可选中、Ctrl+C 复制、单行超长内建横向滚动，且可编辑（非只读拦截）。
+	card := newProgramCard(ProgramStatus{
+		ID: "svc", Cmd: "/a/very/long/path/to/service --flag value", State: StateRunning,
+	}, Config{})
+
+	if card.label == nil || card.cmd == nil {
+		t.Fatal("status/cmd text field is nil")
+	}
+	if got := card.label.Text; got != TextRunning {
+		t.Errorf("status text = %q, want %q", got, TextRunning)
+	}
+	if got := card.cmd.Text; got != "/a/very/long/path/to/service --flag value" {
+		t.Errorf("cmd text = %q", got)
+	}
+	// 普通 Entry 的 Wrapping 默认 TextTruncateClip（单行横向滚动），不是只读拦截。
+	if card.cmd.Wrapping != fyne.TextWrap(fyne.TextTruncateClip) {
+		t.Errorf("cmd wrapping = %v, want TextTruncateClip (horizontal scroll)", card.cmd.Wrapping)
+	}
+
+	// 状态更新时命令行文本同步写回。
+	card.update(ProgramStatus{ID: "svc", Cmd: "/new/path", State: StateStopped})
+	if got := card.cmd.Text; got != "/new/path" {
+		t.Errorf("cmd text after update = %q", got)
+	}
+	if got := card.label.Text; got != TextStopped {
+		t.Errorf("status text after update = %q, want %q", got, TextStopped)
+	}
+}
+
+func TestInfoRowIsPlainEntry(t *testing.T) {
+	// 信息区的值控件是普通 Entry，可选中复制，不再是只读输入框。
+	value, row := newInfoRow("补充信息")
+	if value == nil || row == nil {
+		t.Fatal("info row is nil")
+	}
+	value.SetText("hello")
+	value.TypedRune('x') // 普通 Entry 可编辑，不被拦截
+	if got := value.Text; got != "xhello" && got != "hellox" {
+		t.Errorf("plain entry text = %q, want editable text containing x", got)
 	}
 }

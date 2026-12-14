@@ -36,52 +36,14 @@ func NoteFontSize() float32 { return noteFontSize }
 // RowGap 返回程序行显式间距（UI 规范 4.2：8px，不依赖主题 padding）。
 func RowGap() float32 { return rowGap }
 
-// readOnlyEntry 只读可选中的文本框。保持 Enabled 以使用正常字体颜色，
-// 屏蔽编辑类输入（字符/退格/删除/剪贴板写入），放行光标移动与复制/全选。
-type readOnlyEntry struct {
-	widget.Entry
-}
-
-func newReadOnlyEntry() *readOnlyEntry {
-	e := &readOnlyEntry{}
-	e.ExtendBaseWidget(e)
-	e.Wrapping = fyne.TextWrapOff
-	return e
-}
-
-// MinSize 返回固定小尺寸：状态文本在固定宽度的栅格列中渲染，
-// 同时避免 Entry.MinSize 内部再次 ExtendBaseWidget(e) 覆盖扩展类型。
-func (e *readOnlyEntry) MinSize() fyne.Size { return fyne.NewSize(1, rowH) }
-
-// TypedRune 吞掉字符输入，保持内容只读。
-func (e *readOnlyEntry) TypedRune(r rune) {}
-
-// TypedKey 只放行光标移动/选择类按键，拦截退格与删除。
-func (e *readOnlyEntry) TypedKey(key *fyne.KeyEvent) {
-	switch key.Name {
-	case fyne.KeyLeft, fyne.KeyRight, fyne.KeyUp, fyne.KeyDown,
-		fyne.KeyHome, fyne.KeyEnd, fyne.KeyPageUp, fyne.KeyPageDown,
-		fyne.KeyReturn, fyne.KeyEnter, fyne.KeyTab:
-		e.Entry.TypedKey(key)
-	}
-}
-
-// TypedShortcut 只放行复制与全选，拦截剪切/粘贴/撤销/重做。
-func (e *readOnlyEntry) TypedShortcut(shortcut fyne.Shortcut) {
-	switch shortcut.(type) {
-	case *fyne.ShortcutCopy, *fyne.ShortcutSelectAll:
-		e.Entry.TypedShortcut(shortcut)
-	}
-}
-
-// TappedSecondary 屏蔽右键菜单，避免从菜单粘贴修改只读内容。
-func (e *readOnlyEntry) TappedSecondary(pe *fyne.PointEvent) {}
-
 type programCard struct {
-	prog    ProgramStatus
-	widget  fyne.CanvasObject
-	dot     *canvas.Circle
-	label   *readOnlyEntry
+	prog   ProgramStatus
+	widget fyne.CanvasObject
+	dot    *canvas.Circle
+	// v1.4：状态文本、命令行均为普通 widget.Entry（可选中、Ctrl+C 复制、
+	// 单行超长时内建鼠标水平滚动/拖动查看完整内容），不再使用只读输入框。
+	label   *widget.Entry
+	cmd     *widget.Entry
 	start   *widget.Button
 	stop    *widget.Button
 	restart *widget.Button
@@ -111,17 +73,20 @@ func fixedGap(w float32) fyne.CanvasObject {
 func newProgramCard(prog ProgramStatus, cfg Config) *programCard {
 	title := widget.NewLabelWithStyle(prog.ID, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
 	title.Truncation = fyne.TextTruncateEllipsis
-	cmdL := widget.NewLabel(prog.Cmd)
-	cmdL.TextStyle = fyne.TextStyle{Monospace: true}
-	cmdL.Truncation = fyne.TextTruncateEllipsis
+
+	// 命令行：普通文本框 + 等宽字体。Fyne 默认单行 Entry 在内容超宽时
+	// 内建横向滚动，鼠标拖动可选中，Ctrl+C 可复制完整路径；无需 hover。
+	cmd := widget.NewEntry()
+	cmd.SetText(prog.Cmd)
+	cmd.TextStyle = fyne.TextStyle{Monospace: true}
 
 	tone := ToneColor(prog.tone())
 	dot := &canvas.Circle{FillColor: tone, StrokeColor: tone, StrokeWidth: 0}
 	dot.Resize(fyne.NewSize(12, 12))
 	dotHolder := container.NewCenter(dot)
 
-	// 状态文本用只读 Entry：可选中复制，且保持正常字体颜色（不灰白）。
-	label := newReadOnlyEntry()
+	// 状态文本：普通文本框，正常字体颜色，可选中复制。
+	label := widget.NewEntry()
 	label.SetText(prog.text())
 
 	dispatch := func(kind ActionKind, legacy func(string)) func() {
@@ -153,7 +118,7 @@ func newProgramCard(prog ProgramStatus, cfg Config) *programCard {
 	row := container.New(layout.NewCustomPaddedHBoxLayout(0),
 		fixedCol(dotSlotW, dotHolder),
 		fixedCol(idColW, title),
-		fixedCol(cmdColW, cmdL),
+		fixedCol(cmdColW, cmd),
 		fixedCol(statusColW, label),
 		layout.NewSpacer(),
 		buttonsRow,
@@ -167,6 +132,7 @@ func newProgramCard(prog ProgramStatus, cfg Config) *programCard {
 		widget:  card,
 		dot:     dot,
 		label:   label,
+		cmd:     cmd,
 		start:   start,
 		stop:    stop,
 		restart: restart,
@@ -190,6 +156,9 @@ func (c *programCard) update(prog ProgramStatus) {
 	c.dot.StrokeColor = fill
 	if c.label.Text != prog.text() {
 		c.label.SetText(prog.text())
+	}
+	if c.cmd.Text != prog.Cmd {
+		c.cmd.SetText(prog.Cmd)
 	}
 
 	controls := ControlsFor(prog.state(), prog.URL != "")
@@ -231,10 +200,10 @@ func setEnabled(button *widget.Button, enabled bool) {
 	}
 }
 
-// newInfoRow 创建信息区的一行：左侧标签 + 右侧只读可选中值。
-func newInfoRow(name string) (*readOnlyEntry, fyne.CanvasObject) {
+// newInfoRow 创建信息区的一行：左侧标签 + 右侧普通文本框（可选中复制）。
+func newInfoRow(name string) (*widget.Entry, fyne.CanvasObject) {
 	key := widget.NewLabel(name)
-	value := newReadOnlyEntry()
+	value := widget.NewEntry()
 	row := container.NewBorder(nil, nil, container.New(layout.NewGridWrapLayout(
 		fyne.NewSize(idColW, rowH)), key), nil, value)
 	return value, row

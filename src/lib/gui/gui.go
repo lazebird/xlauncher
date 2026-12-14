@@ -79,18 +79,16 @@ type GUI struct {
 	homeBtn *widget.Button
 	logBtn  *widget.Button
 
-	homeEntry   *readOnlyEntry
-	detailEntry *readOnlyEntry
-	homeRow     fyne.CanvasObject
+	// v1.4：信息区只有补充信息一行（普通文本框）；主页地址行已删除。
+	detailEntry *widget.Entry
 	detailRow   fyne.CanvasObject
 	infoArea    *fyne.Container
 	noteLabel   *canvas.Text
 	noteArea    *fyne.Container
 
-	lastHome   string
 	lastDetail string
 	lastNote   string
-	infoSig    string // 信息区可见项签名；仅变化时重建，避免清除用户选中
+	infoShown  bool // 信息区当前是否可见；仅变化时重建，避免清除用户选中
 }
 
 func newGUI(cfg Config) *GUI {
@@ -127,13 +125,10 @@ func Run(cfg Config) error {
 		}
 	}
 
-	// 信息区（按需）：主页地址 + 补充信息，均只读可选中、正常字体颜色。
-	// 初始为空容器；refresh 只在内容非空时加入行，避免空内容时出现空地址栏样式行。
-	homeValue, homeRow := newInfoRow("主页地址")
+	// 信息区（按需）：v1.4 只有补充信息一行，普通文本框可选中复制。
+	// 初始为空容器；refresh 只在内容非空时加入行，避免空内容时占位。
 	detailValue, detailRow := newInfoRow("补充信息")
-	g.homeEntry = homeValue
 	g.detailEntry = detailValue
-	g.homeRow = homeRow
 	g.detailRow = detailRow
 	g.infoArea = container.NewVBox()
 
@@ -192,33 +187,20 @@ func (g *GUI) refresh(cardList *fyne.Container) {
 		setEnabled(g.homeBtn, homepage != "")
 		setEnabled(g.logBtn, g.cfg.LogDir != "")
 
-		// 信息区：只显示非空项，两项都空则整区不占位。
-		if homepage != g.lastHome {
-			g.homeEntry.SetText(homepage)
-			g.lastHome = homepage
-		}
+		// 信息区：v1.4 只显示补充信息一行，非空才占位。
 		if detail != g.lastDetail {
 			g.detailEntry.SetText(detail)
 			g.lastDetail = detail
 		}
-		sig := ""
-		if homepage != "" {
-			sig += "h"
-		}
-		if detail != "" {
-			sig += "d"
-		}
-		if sig != g.infoSig {
-			infoObjects := make([]fyne.CanvasObject, 0, 2)
-			if homepage != "" {
-				infoObjects = append(infoObjects, g.homeRow)
+		showInfo := detail != ""
+		if showInfo != g.infoShown {
+			if showInfo {
+				g.infoArea.Objects = []fyne.CanvasObject{g.detailRow}
+			} else {
+				g.infoArea.Objects = nil
 			}
-			if detail != "" {
-				infoObjects = append(infoObjects, g.detailRow)
-			}
-			g.infoArea.Objects = infoObjects
 			g.infoArea.Refresh()
-			g.infoSig = sig
+			g.infoShown = showInfo
 		}
 
 		// 提示行：note 非空才显示。
