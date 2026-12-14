@@ -19,7 +19,7 @@
 
 - [接口契约 v1.2](doc/CONTRACT.md) — 状态键、色调键、`ProgramView`、配置字段、`Action` 协议
 - [UI 规范 v1.2](doc/UI_SPEC.md) — 文案、配色、布局与刷新行为
-- [版本与发布策略](doc/RELEASE.md) — tag 命名、下游版本锁定与发布流程
+- [版本与发布策略](doc/RELEASE.md) — 分支引用（无需 tag）、可选 tag 命名与版本锁定
 
 两个实现在 GUI 工具箱与进程管理范围上有差异，但视图层的参数、按钮意图与视觉语义保持一致：
 
@@ -36,12 +36,13 @@ xlauncher = { git = "https://github.com/lazebird/xlauncher", branch = "rust" }
 ```
 
 ```bash
-# Go：拉取 go 分支
-go get github.com/lazebird/xlauncher@go
+# Go：拉取 go 分支（库代码在 src/lib 子包）
+go get github.com/lazebird/xlauncher/src/lib@go
 ```
 
-以上是未打 tag 时的分支引用方式。稳定依赖建议锁定到版本 tag（`go/vX.Y.Z`、`rust/vX.Y.Z`），
-详见 [版本与发布策略](doc/RELEASE.md)。首次构建需联网拉取源码与依赖；之后由各语言的锁文件保证可复现。
+以上分支引用方式**无需打 tag 即可复现**：Go 解析为固定 pseudo-version 写入 `go.mod`，
+Rust 由 `Cargo.lock` 锁定到具体 commit（均已实测）。只有在需要语义化版本或稳定性承诺时，
+才按 [版本与发布策略](doc/RELEASE.md) 打 `go/vX.Y.Z`、`rust/vX.Y.Z` tag。首次构建需联网拉取源码与依赖。
 
 ## 设计原则
 
