@@ -49,7 +49,7 @@ func (a *App) Run() error {
 		}
 	}()
 
-	// GUI 视图层：配置与动作协议遵循 main 分支的 doc/CONTRACT.md v1。
+	// GUI 视图层：配置与动作协议遵循 main 分支的 doc/CONTRACT.md v1.2。
 	guiErr := gui.Run(gui.Config{
 		Title:    a.cfg.WindowTitle,
 		Homepage: a.cfg.HomePageURL,

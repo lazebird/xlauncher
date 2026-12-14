@@ -56,3 +56,16 @@ func TestPaletteMatchesSpec(t *testing.T) {
 		t.Errorf("fail color = %+v", got)
 	}
 }
+
+func TestLayoutConstantsMatchSpecV12(t *testing.T) {
+	// UI 规范 v1.2：提示行 rgb(110,110,110) / 11px，程序行间距 8px。
+	if c := NoteColor(); c.R != 110 || c.G != 110 || c.B != 110 || c.A != 255 {
+		t.Errorf("NoteColor = %+v, want rgb(110,110,110) opaque", c)
+	}
+	if got := NoteFontSize(); got != 11 {
+		t.Errorf("NoteFontSize = %v, want 11", got)
+	}
+	if got := RowGap(); got != 8 {
+		t.Errorf("RowGap = %v, want 8", got)
+	}
+}

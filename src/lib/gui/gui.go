@@ -8,6 +8,7 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/app"
+	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
@@ -81,7 +82,7 @@ type GUI struct {
 	homeEntry   *widget.Entry
 	detailEntry *widget.Entry
 	infoArea    *fyne.Container
-	noteLabel   *widget.Label
+	noteLabel   *canvas.Text
 	noteArea    *fyne.Container
 
 	lastHome   string
@@ -145,7 +146,8 @@ func Run(cfg Config) error {
 	g.noteLabel = newNoteLabel()
 	g.noteArea = container.NewVBox()
 
-	cardList := container.NewVBox()
+	// 程序行显式 8px 间距（UI 规范 4.2），不依赖主题默认 padding。
+	cardList := container.New(layout.NewCustomPaddedVBoxLayout(RowGap()))
 	programs := container.NewVScroll(cardList)
 	middle := container.NewBorder(nil, g.infoArea, nil, nil, programs)
 	bottom := container.NewVBox(actionBar, g.noteArea)
@@ -217,7 +219,8 @@ func (g *GUI) refresh(cardList *fyne.Container) {
 		// 提示行：note 非空才显示。
 		if note != "" {
 			if note != g.lastNote {
-				g.noteLabel.SetText(note)
+				g.noteLabel.Text = note
+				g.noteLabel.Refresh()
 				g.lastNote = note
 			}
 			g.noteArea.Objects = []fyne.CanvasObject{g.noteLabel}

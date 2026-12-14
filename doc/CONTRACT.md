@@ -1,7 +1,10 @@
-# xlauncher 统一接口契约（v1.1）
+# xlauncher 统一接口契约（v1.2）
 
+> v1.2 变更：澄清 `detail` 为**窗口级全局配置**（信息区只展示全局一条），`ProgramView.detail` 标记弃用；
+> 明确全局「主页」「日志」按钮的启用态须随地址内容变化**动态同步**（不再是首帧一次性判定）；
+> 细化提示行配色/字号，见 [UI_SPEC.md](UI_SPEC.md)。本版本无破坏性字段增删，兼容 v1.1。
+>
 > v1.1 变更：删除「主页提示」参数；新增 `note`（提示行内容）与 `detail`（补充信息）作为按需展示参数。
-> 对应 UI 布局调整见 [UI_SPEC.md](UI_SPEC.md)。
 
 本文件是 `go` 与 `rust` 两个实现分支的共同契约源。两个实现对外暴露的**功能、参数与状态语义**以本文为准；
 工具链相关的差异（例如 Go 传图标路径、Rust 传 PNG 字节）属于适配层差异，不改变契约本身。
@@ -53,7 +56,7 @@ UI 的视觉与文案规范见 [UI_SPEC.md](UI_SPEC.md)。
 | `text` | string | 否 | 状态展示文本；为空时按 state 的默认文案填充 |
 | `tone` | string | 否 | 色调键；为空时按 state 推导 |
 | `url` | string | 否 | 服务访问地址；为空时"打开"按钮不可用 |
-| `detail` | string | 否 | 补充信息（端口、失败原因等） |
+| `detail` | string | 否 | **Deprecated（v1.2）**：补充信息统一为窗口级 `Detail`（见第 3 节），此字段保留兼容但不参与渲染 |
 
 ### 2.4 按钮可见性规则
 
@@ -76,10 +79,10 @@ UI 的视觉与文案规范见 [UI_SPEC.md](UI_SPEC.md)。
 | 契约字段 | Go (`gui.Config` / `config.LauncherConfig`) | Rust (`LauncherConfig`) | 说明 |
 | --- | --- | --- | --- |
 | 标题 | `Title` / `WindowTitle` | `title` | 为空时默认 `xlauncher` |
-| 主页地址 | `Homepage` / `HomePageURL` | `home_url`（`StatusView`） | 为空时"主页"按钮禁用；非空时在信息区展示 |
-| 日志目录 | `LogDir` | `log_dir` | 为空时"日志"按钮禁用 |
+| 主页地址 | `Homepage` / `HomePageURL` | `home_url`（`StatusView`） | 为空时"主页"按钮禁用；非空时在信息区展示；启用态须随内容变化动态同步 |
+| 日志目录 | `LogDir` | `log_dir` | 为空时"日志"按钮禁用；非空时启用 |
 | 窗口图标 | `IconPath` | `icon` | 调用方注入，库不内嵌默认图标 |
-| 补充信息 | `Detail` | `detail`（`StatusView`） | 非空时在信息区展示，为空则该行不占位 |
+| 补充信息 | `Detail` | `detail`（`StatusView`） | **窗口级全局唯一**，非空时在信息区展示，为空则该行不占位；不逐程序展示 |
 | 提示行内容 | `Note` | `note` | 由调用方提供，非空时在末行显示，为空则不创建该行 |
 | 程序快照 | `Status() []ProgramStatus` | `status: Arc<Mutex<StatusView>>` | Go 用拉取函数，Rust 用共享快照；语义一致 |
 | 动作回调 | `OnAction func(Action)` | `on_action: Arc<dyn Fn(Action)>` | 统一为单回调，见第 4 节 |
@@ -108,6 +111,8 @@ UI 的视觉与文案规范见 [UI_SPEC.md](UI_SPEC.md)。
 约束：
 
 - 耗时操作不得在视图事件循环中执行，必须由宿主放到后台线程/goroutine。
+- 全局按钮的可点击态由地址内容决定：`homepage`/`home_url` 为空则「主页」禁用，`log_dir` 为空则「日志」禁用；
+  **每次刷新都重新判定**，地址由空变非空后须自动启用（禁止只在窗口首帧判定一次）。
 - `Quit` 由宿主记录退出原因；视图层只负责触发。
 - 兼容旧接口：Go 保留 `OnStop/OnRestart/OnOpen`，Rust 保留 `Service` 枚举与旧状态字段，
   但新代码统一使用上表的 Action 与 `ProgramView`。

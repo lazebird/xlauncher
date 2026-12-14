@@ -20,9 +20,21 @@ const (
 	btnGap        float32 = 6
 	btnGroupW     float32 = 4*btnW + 3*btnGap
 	rowH          float32 = 30
+	rowGap        float32 = 8
 	rowBgShade            = 248
-	hintGrayShade         = 110
+	noteGrayShade         = 110
+	noteFontSize  float32 = 11
 )
+
+// UI 规范 v1.2：提示行显式 rgb(110,110,110) / 11px，不依赖主题默认值。
+func NoteColor() color.NRGBA {
+	return color.NRGBA{R: noteGrayShade, G: noteGrayShade, B: noteGrayShade, A: 255}
+}
+
+func NoteFontSize() float32 { return noteFontSize }
+
+// RowGap 返回程序行显式间距（UI 规范 4.2：8px，不依赖主题 padding）。
+func RowGap() float32 { return rowGap }
 
 type programCard struct {
 	prog    ProgramStatus
@@ -162,11 +174,11 @@ func newInfoRow(name string) (*widget.Entry, fyne.CanvasObject) {
 	return value, row
 }
 
-// newNoteLabel 创建提示行的灰色小字标签。
-func newNoteLabel() *widget.Label {
-	note := widget.NewLabel("")
-	note.Wrapping = fyne.TextWrapWord
-	note.TextStyle = fyne.TextStyle{Italic: true}
-	note.Importance = widget.LowImportance
+// newNoteLabel 创建提示行：显式 rgb(110,110,110) / 11px（UI 规范 v1.2）。
+// 用 canvas.Text 而非 widget.Label，避免依赖主题的 LowImportance 颜色与默认字号。
+func newNoteLabel() *canvas.Text {
+	note := canvas.NewText("", NoteColor())
+	note.TextSize = NoteFontSize()
+	note.Alignment = fyne.TextAlignLeading
 	return note
 }
